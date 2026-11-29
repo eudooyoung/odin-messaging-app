@@ -126,6 +126,7 @@
 ### Post-MVP
 
 - 이전 session에서 시작한 pending mutation·refresh가 session 전환 후 cache·navigation·cookie에 영향을 주지 않도록 방어.
+- 프로필 이미지 파일 업로드 개선: 비공개 AWS S3 및 Presigned PUT 직접 업로드. 상세 구현 계획은 [PLAN.S3.md](PLAN.S3.md) 참조.
 
 ### Optional maintenance
 

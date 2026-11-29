@@ -70,7 +70,7 @@ WebSocket 연결·재연결 시 메시지를 REST로 다시 조회해 놓친 데
 - **Frontend:** Vitest·React Testing Library로 query/mutation 계약, 사용자 interaction, route 접근 제어와 비동기 cache lifecycle을 검증합니다.
 - **Backend:** Vitest·Supertest로 HTTP·WebSocket 계약을 검증하고, service의 비즈니스 규칙은 별도 unit test로 확인합니다. DB integration test는 개발 DB와 분리된 테스트 DB를 사용합니다.
 
-[검증 기록](docs/project-status.md#latest-verification)에는 프론트엔드·백엔드 test, type-check, lint, production build와 local / production browser smoke 결과를 정리했습니다.
+[검증 기록](docs/STATUS.md#latest-verification)에는 프론트엔드·백엔드 test, type-check, lint, production build와 local / production browser smoke 결과를 정리했습니다.
 
 ## 로컬 실행
 
@@ -146,7 +146,7 @@ Third-party cookie를 차단하는 브라우저 설정에서는 cross-site 인�
 - 대화 나가기·내 기록 지우기의 사용자별 상태와 재진입 규칙 설계
 - 세션 전환 시 이전 세션에서 시작된 mutation·refresh의 영향 차단
 
-제품 범위와 상세 계약은 [Project Plan](docs/project-plan.md), 현재 작업·검증 상태는 [Project Status](docs/project-status.md)에서 관리합니다.
+제품 범위와 상세 계약은 [Project Plan](docs/project-plan.md), 현재 작업·검증 상태는 [Project Status](docs/STATUS.md)에서 관리합니다.
 
 ## Third-party assets
 
