@@ -1,25 +1,27 @@
 import type { RequestHandler } from "express";
-import type {
-  ConversationResponseBody,
-  CreateConversationInput,
-  CreateConversationResponseBody,
-  CreateMessageInput,
-  CreateMessageResponseBody,
-  GetConversationsQuery,
-  GetConversationsResponseBody,
-  GetMessagesResponseBody,
-  GetUserProfileResponseBody,
-  LoginInput,
-  LoginResponseBody,
-  LogoutResponseBody,
-  MeResponseBody,
-  RefreshResponseBody,
-  RegisterInput,
-  RegisterResponseBody,
-  SearchUsersQuery,
-  SearchUsersResponseBody,
-  UpdateUserProfileInput,
-  UserProfileResponseBody,
+import {
+  type ConversationResponseBody,
+  type CreateConversationInput,
+  type CreateConversationResponseBody,
+  type CreateMessageInput,
+  type CreateMessageResponseBody,
+  type CreateProfileImageUploadUrlInput,
+  type CreateProfileImageUploadUrlResponseBody,
+  type GetConversationsQuery,
+  type GetConversationsResponseBody,
+  type GetMessagesResponseBody,
+  type GetUserProfileResponseBody,
+  type LoginInput,
+  type LoginResponseBody,
+  type LogoutResponseBody,
+  type MeResponseBody,
+  type RefreshResponseBody,
+  type RegisterInput,
+  type RegisterResponseBody,
+  type SearchUsersQuery,
+  type SearchUsersResponseBody,
+  type UpdateUserProfileInput,
+  type UserProfileResponseBody,
 } from "./api.types";
 
 export type RegisterHandler = RequestHandler<
@@ -72,6 +74,14 @@ export type SearchUsersHandler = RequestHandler<
   Record<string, never>,
   SearchUsersQuery,
   { userId: number; query: string }
+>;
+
+export type CreateProfileImageUploadUrlHandler = RequestHandler<
+  Record<string, never>,
+  CreateProfileImageUploadUrlResponseBody,
+  CreateProfileImageUploadUrlInput,
+  Record<string, never>,
+  { userId: number }
 >;
 
 export type CreateConversationHandler = RequestHandler<

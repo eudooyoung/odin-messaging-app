@@ -1,14 +1,19 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import ConflictError from "@/errors/conflictError.js";
 import NotFoundError from "@/errors/notFoundError.js";
 import UnauthorizedError from "@/errors/unauthorizedError.js";
 import { isHandleUniqueConstraintError } from "@/lib/handleUniqueConstraint.js";
+import { createPresignedPutUrl } from "@/lib/s3";
 import {
   findUserProfileByHandle,
   searchUsers,
   updateUserProfile,
 } from "@/repositories/user.repository.js";
-import type { UpdateUserProfileInput } from "@/types/api.types.js";
+import type {
+  CreateProfileImageUploadUrlInput,
+  UpdateUserProfileInput,
+} from "@/types/api.types.js";
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
+import { randomUUID } from "node:crypto";
 
 export const getUserProfileService = async (handle: string) => {
   const userProfile = await findUserProfileByHandle(handle);
@@ -43,4 +48,13 @@ export const searchUsersService = async (query: string, currentUserId: number) =
   const users = await searchUsers(query, currentUserId);
 
   return users;
+};
+
+export const createProfileImageUploadUrlService = async (
+  userId: number,
+  imageData: CreateProfileImageUploadUrlInput,
+) => {
+  const objectKey = `profiles/${userId}/${randomUUID()}`;
+  const uploadUrl = await createPresignedPutUrl(objectKey, imageData);
+  return { uploadUrl, objectKey };
 };

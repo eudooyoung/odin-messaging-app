@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 import { envSchema } from "@/config/env.schema.js";
+import { describe, expect, it } from "vitest";
 
 const validEnv = {
   PORT: "3000",
@@ -8,6 +8,10 @@ const validEnv = {
   JWT_SECRET: "jwt-secret",
   DATABASE_URL: "postgresql://user:password@localhost:5432/app",
   TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/app_test",
+  S3_BUCKET: "s3-bucket",
+  CLOUDFRONT_DOMAIN: "cloudfront-domain",
+  CLOUDFRONT_KEY_PAIR_ID: "cloudfront-key-pair-id",
+  CLOUDFRONT_PRIVATE_KEY_PATH: "cloudfront-private-key-path",
 };
 
 describe("envSchema", () => {
@@ -19,6 +23,10 @@ describe("envSchema", () => {
       JWT_SECRET: validEnv.JWT_SECRET,
       DATABASE_URL: validEnv.DATABASE_URL,
       TEST_DATABASE_URL: validEnv.TEST_DATABASE_URL,
+      S3_BUCKET: validEnv.S3_BUCKET,
+      CLOUDFRONT_DOMAIN: validEnv.CLOUDFRONT_DOMAIN,
+      CLOUDFRONT_KEY_PAIR_ID: validEnv.CLOUDFRONT_KEY_PAIR_ID,
+      CLOUDFRONT_PRIVATE_KEY_PATH: validEnv.CLOUDFRONT_PRIVATE_KEY_PATH,
     });
   });
 

@@ -82,6 +82,16 @@ export type SearchUsersQuery = {
   query: string;
 };
 
+export type CreateProfileImageUploadUrlResponseBody = {
+  uploadUrl: string;
+  objectKey: string;
+};
+
+export type CreateProfileImageUploadUrlInput = {
+  contentType: string;
+  size: number;
+};
+
 export type CreateConversationInput = {
   targetHandle: string;
 };

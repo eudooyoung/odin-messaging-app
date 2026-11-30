@@ -15,3 +15,12 @@ export const updateUserProfileSchema = z.object({
 export const searchUsersQuerySchema = z.object({
   query: z.string().trim().min(1).max(50),
 });
+
+export const createProfileImageUploadUrlSchema = z.object({
+  contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  size: z
+    .number()
+    .int()
+    .min(1)
+    .max(5 * 1024 * 1024),
+});
