@@ -1,6 +1,8 @@
+import "dotenv/config";
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vitest/config";
-import "dotenv/config";
+
+const runAwsTests = process.env.RUN_AWS_TESTS === "true";
 
 export default defineConfig({
   resolve: {
@@ -14,6 +16,6 @@ export default defineConfig({
     env: {
       DATABASE_URL: process.env.TEST_DATABASE_URL,
     },
-    exclude: ["dist/**", "node_modules/**"],
+    exclude: ["dist/**", "node_modules/**", ...(runAwsTests ? [] : ["src/tests/aws/**"])],
   },
 });
