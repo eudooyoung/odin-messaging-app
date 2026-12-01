@@ -28,7 +28,7 @@ describe("POST /users/me/profile-image/upload-url", () => {
 
     expect(body).toMatchObject({
       uploadUrl: presignedUrl,
-      objectKey: expect.stringMatching(new RegExp(`^profiles/${user.id}/.+$`)),
+      objectKey: expect.stringMatching(new RegExp(`^uploads/${user.id}/.+$`)),
     });
   });
 

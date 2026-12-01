@@ -54,7 +54,7 @@ export const createProfileImageUploadUrlService = async (
   userId: number,
   imageData: CreateProfileImageUploadUrlInput,
 ) => {
-  const objectKey = `profiles/${userId}/${randomUUID()}`;
+  const objectKey = `uploads/${userId}/${randomUUID()}`;
   const uploadUrl = await createPresignedPutUrl(objectKey, imageData);
   return { uploadUrl, objectKey };
 };

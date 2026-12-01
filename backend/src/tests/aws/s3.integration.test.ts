@@ -29,7 +29,7 @@ describe("S3", () => {
   });
 
   it("uploads an object via a presigned URL", async () => {
-    const objectKey = `profiles/test=${randomUUID()}.txt`;
+    const objectKey = `uploads/test=${randomUUID()}.txt`;
     try {
       const signedUrl = await getSignedUrl(
         client,
@@ -56,7 +56,7 @@ describe("S3", () => {
   it("gets an object via a CloudFront signed URL", async () => {
     const objectKey = `profiles/test=${randomUUID()}.txt`;
     try {
-      // put object
+      // presigned url
       const signedUrl = await getSignedUrl(
         client,
         new PutObjectCommand({
@@ -68,7 +68,7 @@ describe("S3", () => {
       const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
       expect(putResponse.status).toBe(200);
 
-      // get object
+      // cloudfront signed url
       const cloudfrontPrivateKey = await readFile(env.cloudfrontPrivateKeyPath, "utf-8");
       const cloudfrontSignedUrl = getCloudfrontSignedUrl({
         url: `https://${env.cloudfrontDomain}/${objectKey}`,
@@ -108,6 +108,39 @@ describe("S3", () => {
 
       // act
       const response = await fetch(cloudfrontUrlWithoutSign);
+
+      // assert
+      expect(response.status).toBe(403);
+    } finally {
+      await client.send(new DeleteObjectCommand({ Bucket: env.s3Bucket, Key: objectKey }));
+    }
+  });
+
+  it("rejects access to the original image via CloudFront signed URL", async () => {
+    const objectKey = `uploads/test=${randomUUID()}.txt`;
+    try {
+      // arrange
+      const signedUrl = await getSignedUrl(
+        client,
+        new PutObjectCommand({
+          Bucket: env.s3Bucket,
+          Key: objectKey,
+        }),
+        { expiresIn: 60 },
+      );
+      const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
+      expect(putResponse.status).toBe(200);
+
+      const cloudfrontPrivateKey = await readFile(env.cloudfrontPrivateKeyPath, "utf-8");
+      const cloudfrontSignedUrl = getCloudfrontSignedUrl({
+        url: `https://${env.cloudfrontDomain}/${objectKey}`,
+        keyPairId: env.cloudfrontKeyPairId,
+        privateKey: cloudfrontPrivateKey,
+        dateLessThan: new Date(Date.now() + 60_000).toISOString(),
+      });
+
+      // act
+      const response = await fetch(cloudfrontSignedUrl);
 
       // assert
       expect(response.status).toBe(403);
