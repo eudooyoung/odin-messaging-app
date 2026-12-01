@@ -1,9 +1,8 @@
 import { env } from "@/config/env.config";
+import { createCloudfrontSignedUrl } from "@/lib/cloudfront";
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl as getCloudfrontSignedUrl } from "@aws-sdk/cloudfront-signer";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 describe("S3", () => {
@@ -54,9 +53,9 @@ describe("S3", () => {
   });
 
   it("gets an object via a CloudFront signed URL", async () => {
-    const objectKey = `profiles/test=${randomUUID()}.txt`;
+    const objectKey = `profiles/test-${randomUUID()}.txt`;
     try {
-      // presigned url
+      // arrange
       const signedUrl = await getSignedUrl(
         client,
         new PutObjectCommand({
@@ -68,14 +67,7 @@ describe("S3", () => {
       const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
       expect(putResponse.status).toBe(200);
 
-      // cloudfront signed url
-      const cloudfrontPrivateKey = await readFile(env.cloudfrontPrivateKeyPath, "utf-8");
-      const cloudfrontSignedUrl = getCloudfrontSignedUrl({
-        url: `https://${env.cloudfrontDomain}/${objectKey}`,
-        keyPairId: env.cloudfrontKeyPairId,
-        privateKey: cloudfrontPrivateKey,
-        dateLessThan: new Date(Date.now() + 60_000).toISOString(),
-      });
+      const cloudfrontSignedUrl = await createCloudfrontSignedUrl(objectKey);
 
       // act
       const response = await fetch(cloudfrontSignedUrl);
@@ -91,7 +83,7 @@ describe("S3", () => {
   it("rejects access without a CloudFront signed URL", async () => {
     const objectKey = `profiles/test=${randomUUID()}.txt`;
     try {
-      // put object
+      // arrange
       const signedUrl = await getSignedUrl(
         client,
         new PutObjectCommand({
@@ -103,7 +95,6 @@ describe("S3", () => {
       const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
       expect(putResponse.status).toBe(200);
 
-      // get object
       const cloudfrontUrlWithoutSign = `https://${env.cloudfrontDomain}/${objectKey}`;
 
       // act
@@ -131,13 +122,7 @@ describe("S3", () => {
       const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
       expect(putResponse.status).toBe(200);
 
-      const cloudfrontPrivateKey = await readFile(env.cloudfrontPrivateKeyPath, "utf-8");
-      const cloudfrontSignedUrl = getCloudfrontSignedUrl({
-        url: `https://${env.cloudfrontDomain}/${objectKey}`,
-        keyPairId: env.cloudfrontKeyPairId,
-        privateKey: cloudfrontPrivateKey,
-        dateLessThan: new Date(Date.now() + 60_000).toISOString(),
-      });
+      const cloudfrontSignedUrl = await createCloudfrontSignedUrl(objectKey);
 
       // act
       const response = await fetch(cloudfrontSignedUrl);
