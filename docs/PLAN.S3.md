@@ -53,6 +53,7 @@ Users can
   - `size` 누락 또는 정수가 아닌 값
   - `size`가 1 byte 미만 또는 5,242,880 bytes 초과
 - 401: Unauthorized
+- 413: Payload Too Large (JSON 본문 100 KiB 초과)
 - 500: Internal server error
 
 **Rules**
@@ -88,6 +89,7 @@ Users can
 - 403: Forbidden (다른 사용자의 Object Key)
 - 404: Not found (원본 객체 없음 및 동일 UUID 미등록)
 - 409: Conflict (OCC 충돌 및 현재 등록된 UUID 불일치)
+- 413: Payload Too Large (JSON 본문 100 KiB 초과)
 - 422: Unprocessable content (이미지 검증 실패)
 - 500: Internal server error (이미지 처리 또는 저장 실패)
 

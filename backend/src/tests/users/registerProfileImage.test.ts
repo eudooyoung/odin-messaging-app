@@ -684,16 +684,20 @@ describe("PUT /users/me/profile-image", () => {
       await expectProfileImageUnchanged();
     });
 
-    it("keeps an S3 access denial as a server error", async () => {
-      s3Mock.on(GetObjectCommand).rejects(
-        new S3ServiceException({
+    it.each([
+      {
+        reason: "S3 access denial",
+        error: new S3ServiceException({
           name: "AccessDenied",
           $fault: "client",
           $metadata: { httpStatusCode: 403 },
         }),
-      );
+      },
+      { reason: "an internal syntax error", error: new SyntaxError("Internal parser failed") },
+    ])("keeps $reason as a server error", async ({ error }) => {
+      s3Mock.on(GetObjectCommand).rejects(error);
 
-      await register().expect(500);
+      await register().expect(500, { error: { message: "Internal Server Error" } });
 
       expect(s3Mock.commandCalls(DeleteObjectCommand)).toHaveLength(0);
       await expectProfileImageUnchanged();
