@@ -72,13 +72,13 @@ export const updateUserProfile = (userId: number, updateData: UpdateUserProfileI
     },
   });
 
-export const findUserProfileImageVersion = (userId: number) =>
+export const findUserProfileImageState = (userId: number) =>
   prisma.user.findUnique({
     where: { id: userId },
-    select: { profileImageVersion: true },
+    select: { profileImageKey: true, profileImageVersion: true },
   });
 
-export const updateUserProfileImage = (
+export const updateUserProfileImage = async (
   userId: number,
   profileImageVersion: number,
   profileImageKey: string,

@@ -3,10 +3,12 @@ import type { CreateProfileImageUploadUrlInput } from "@/types/api.types";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  NoSuchKey,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { Readable } from "node:stream";
 
 const client = new S3Client({});
 
@@ -35,9 +37,20 @@ export const getObject = async (objectKey: string) => {
     Key: objectKey,
   });
 
-  const { Body } = await client.send(command);
+  try {
+    const { Body } = await client.send(command);
+    if (Body && !(Body instanceof Readable)) {
+      throw new Error("Expected a Node.js readable S3 object body");
+    }
 
-  return Body;
+    return Body;
+  } catch (error) {
+    if (error instanceof NoSuchKey) {
+      return undefined;
+    }
+
+    throw error;
+  }
 };
 
 export const putObject = async (objectKey: string, body: Buffer, contentType: string) => {

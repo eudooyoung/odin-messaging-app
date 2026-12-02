@@ -86,17 +86,17 @@ Users can
 - 400: Invalid request (요청 형식 또는 크롭 좌표 오류)
 - 401: Unauthorized
 - 403: Forbidden (다른 사용자의 Object Key)
-- 404: Not found (원본 객체 없음)
-- 409: Conflict (동일 UUID 처리 중 또는 OCC 충돌)
+- 404: Not found (원본 객체 없음 및 동일 UUID 미등록)
+- 409: Conflict (OCC 충돌 및 현재 등록된 UUID 불일치)
 - 422: Unprocessable content (이미지 검증 실패)
 - 500: Internal server error (이미지 처리 또는 저장 실패)
 
 **Rules**
 
-- 세부 정책에 따라 Object Key 및 소유권 검증 후 UUID Lock 획득
-- 중복 등록 확인 및 version 조회 → 원본 조회·검증 → 이미지 가공·저장 → DB 조건부 갱신 → 원본 정리 → Signed URL 반환
+- Object Key 및 소유권 검증
+- 중복 등록 확인 및 version 조회
+- 등록 시도별 `attemptId` 생성
 - 실패 시 객체 삭제 및 실패 복구 정책 적용
-- 처리 종료 시 UUID Lock 해제
 
 ## 세부 정책
 
@@ -121,13 +121,16 @@ Users can
 
 ### Object Key
 
-|    구분     | 문자열                                    |
-| :---------: | ----------------------------------------- |
-|  임시 원본  | `uploads/{userId}/{uuid}`                 |
-|   썸네일    | `profiles/{userId}/{uuid}/thumbnail.webp` |
-| 상세 이미지 | `profiles/{userId}/{uuid}/detail.webp`    |
-|     DB      | `profiles/{userId}/{uuid}`                |
+| 구분        | 문자열                                                |
+| ----------- | ----------------------------------------------------- |
+| 임시 원본   | `uploads/{userId}/{uuid}`                             |
+| 썸네일      | `profiles/{userId}/{uuid}/{attemptId}/thumbnail.webp` |
+| 상세 이미지 | `profiles/{userId}/{uuid}/{attemptId}/detail.webp`    |
+| DB          | `profiles/{userId}/{uuid}/{attemptId}`                |
 
+- `uuid`는 업로드 식별자
+- `attemptId`는 서버가 생성하는 등록 시도별 고유 식별자
+- 서명 및 삭제에는 해당 이미지의 전체 prefix 사용
 - CloudFront 읽기 권한은 `profiles/*`로 제한
 - `uploads/`에 1일 후 만료 Lifecycle 정책 적용
 
@@ -140,48 +143,42 @@ Users can
 
 ### 객체 삭제 및 실패 복구
 
-| Case                        | 임시 원본        | 새 가공 이미지 |
-| --------------------------- | ---------------- | -------------- |
-| 등록 성공                   | 삭제             | 유지           |
-| 이미지 검증 실패            | 삭제             | 없음           |
-| 크롭 좌표 오류              | 유지             | 없음           |
-| 가공·저장 또는 DB 갱신 실패 | 유지             | 삭제           |
-| 등록 요청 없이 방치         | Lifecycle로 삭제 | 없음           |
+| Case                             | 가공 이미지 |
+| -------------------------------- | ----------- |
+| 등록 성공                        | 유지        |
+| 가공·저장 또는 DB 갱신 실패 확정 | 삭제        |
+| DB 갱신 결과 불명                | 유지        |
 
-- 가공 이미지 저장과 DB 갱신이 모두 성공한 후 원본 삭제
-- 등록 실패 시 기존 프로필 이미지 유지. DB 갱신 성공 여부가 불확실하면 확인 없이 가공 이미지를 삭제하지 않음
-- 원본 삭제 실패: 오류 로그 기록 후 Lifecycle에 위임
-- 가공 이미지 삭제 실패: 재시도 후 최종 실패 시 오류 로그 기록
-- 삭제 실패로 이미 성공한 등록 결과를 되돌리지 않음
+- 임시 원본 삭제는 Lifecycle에 전적으로 위임
+- 실패 시 해당 등록 시도의 가공 이미지만 삭제
+- DB 갱신 결과 불명 시 가공 이미지 유지 및 오류 로그 기록
+- 가공 이미지의 자동 복구 및 정리는 도입하지 않음
+- 가공 이미지 삭제 실패 시 재시도 후 최종 실패 시 오류 로그 기록
 
-### ==멱등성 및 동시성 제어==
+### 멱등성 및 동시성 제어
 
-- **동일 UUID 순차 요청**
-  - 원본 조회 전 현재 `profileImageKey` 확인
-  - 동일 이미지가 이미 등록되어 있으면 후처리 없이 200 반환
-- **동일 UUID 동시 요청**
-  - UUID 단위 메모리 Lock (`Set`)
-  - Lock 획득 실패 시 409 반환, `finally`에서 해제
-  - 단일 Node.js 프로세스 전제
-- **서로 다른 UUID 동시 요청**
+- **멱등성**
+  - 원본 조회 전 현재 등록된 이미지의 `uuid` 확인
+  - 동일 `uuid`가 등록되어 있으면 DB에 저장된 prefix의 Signed URL과 200 반환
+  - 원본 조회 결과 객체가 없으면 현재 등록된 `uuid` 재확인. 동일하면 기존 이미지의 Signed URL과 200 반환, 아니면 404 반환
+
+- **동시성 제어**
   - 낙관적 동시성 제어(OCC) 및 보상 처리
-  - `User.profileImageVersion` 컬럼 추가
-  - 후처리 전 version 조회. 가공 이미지 저장 후 기존 version과 일치하는 경우에만 Key 갱신 및 version 증가
-  - 충돌 시 해당 요청이 생성한 가공 이미지 삭제 및 409 반환
+  - `User.profileImageVersion` 컬럼 사용
+  - 후처리 전 version 조회
+  - 가공 이미지 두 개가 모두 저장된 후 version이 일치하는 경우에만 Key 갱신 및 version 증가
+  - OCC 충돌 시 해당 시도의 가공 이미지 삭제 및 현재 등록된 `uuid` 재확인
+    - 동일 `uuid`: DB에 저장된 prefix의 Signed URL과 200 반환
+    - 다른 `uuid` 또는 등록된 이미지 없음: 409 반환
+  - 명시적 DB 행 잠금 및 UUID 메모리 Lock은 사용하지 않음
   - S3 통신 및 이미지 처리 중 DB 트랜잭션을 유지하지 않음
 
 ### 미결 사항
 
 - 128 px 미만 크롭 영역 처리 및 WebP 압축 품질
 - Signed URL 응답 필드명 및 유효기간
-- DB 갱신 결과가 불확실한 경우의 확인 및 보상 처리 세부 구현
-- Presigned URL 재사용으로 임시 원본이 재생성되는 경우의 처리
+- Presigned URL 재사용으로 임시 원본이 덮어쓰이거나 재생성되는 경우의 처리
 - 현재 이미지가 교체된 후 이전 UUID로 재요청하는 경우의 처리
-
-## 테스트 전략
-
-- 이미지 가공 단위 테스트: 영역별 색상이 다른 fixture로 크롭 정확성 검증. 긴 변 2048 px 제한, 확대 방지, 원본 비율 유지, EXIF 방향 보정 등 세부 정책 검증
-- 실제 AWS 통합 테스트는 별도 실행하여 서명 생성 및 CloudFront 접근 정책 검증
 
 ## 작업 단계
 
@@ -190,11 +187,11 @@ Users can
   - [x] SDK 설치 및 연동 검증
 - [ ] S1. 이미지 등록·조회
   - [x] Presigned PUT URL 발급 API 구현
-  - [ ] 이미지 등록 API
-    - [ ] 요청·응답 및 오류 처리
+  - [x] 이미지 등록 API
+    - [x] 요청·응답 및 오류 처리
     - [x] 원본 조회 및 이미지 검증·후처리 (`sharp`)
     - [x] 가공 이미지 저장, DB 갱신 및 객체 정리
-    - [ ] 멱등성, 동시성 제어 및 실패 복구
+    - [x] 멱등성, 동시성 제어 및 실패 복구
   - [ ] Signed URL 조회 및 프론트엔드 연동
 - [ ] S2. 이미지 교체
 - [ ] S3. 이미지 삭제
