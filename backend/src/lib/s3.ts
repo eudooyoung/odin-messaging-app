@@ -1,6 +1,11 @@
 import { env } from "@/config/env.config";
 import type { CreateProfileImageUploadUrlInput } from "@/types/api.types";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const client = new S3Client({});
@@ -22,4 +27,30 @@ export const createPresignedPutUrl = async (
   });
 
   return signedUrl;
+};
+
+export const getObject = async (objectKey: string) => {
+  const command = new GetObjectCommand({
+    Bucket: env.s3Bucket,
+    Key: objectKey,
+  });
+
+  const { Body } = await client.send(command);
+
+  return Body;
+};
+
+export const putObject = async (objectKey: string, body: Buffer, contentType: string) => {
+  await client.send(
+    new PutObjectCommand({
+      Bucket: env.s3Bucket,
+      Key: objectKey,
+      Body: body,
+      ContentType: contentType,
+    }),
+  );
+};
+
+export const deleteObject = async (objectKey: string) => {
+  await client.send(new DeleteObjectCommand({ Bucket: env.s3Bucket, Key: objectKey }));
 };

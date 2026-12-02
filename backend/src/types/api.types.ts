@@ -92,6 +92,21 @@ export type CreateProfileImageUploadUrlInput = {
   size: number;
 };
 
+export type UploadProfileImageResponseBody = {
+  thumbnailUrl: string;
+  detailUrl: string;
+};
+
+export type UploadProfileImageInput = {
+  objectKey: string;
+  crop: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+};
+
 export type CreateConversationInput = {
   targetHandle: string;
 };

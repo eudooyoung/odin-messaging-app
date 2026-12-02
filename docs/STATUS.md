@@ -2,7 +2,7 @@
 
 ## Current phase
 
-- Branch: `feat/profile-image`
+- Branch: `experiment/sdd-profile-image`
 - MVP 구현 및 Netlify / Render / Neon production 배포 완료
 - [PLAN.S3.md](PLAN.S3.md) S0 완료, S1 이미지 등록·조회 진행 중
 - S3, IAM Roles Anywhere 및 CloudFront 구성 완료. CLI Put/Get/Delete 및 CloudFront Signed URL 조회·만료 검증 완료(사용자 확인). 설정 기록: [INFRA.md](INFRA.md)
@@ -18,13 +18,12 @@
 - AWS 설정 변경 완료(사용자 확인): IAM 정책 `uploads/*` 추가, S3 Bucket Policy CloudFront 읽기 범위 `profiles/*` 제한, `uploads/` 1일 만료 Lifecycle 추가
 - `lib/cloudfront.ts`의 `createCloudfrontSignedUrl()`로 서명 로직 공통화. 개인 키 파일은 호출마다 `readFile()`로 읽으며 별도 키 로딩 모듈 및 캐싱은 도입하지 않음. 현재 유효기간 60초는 임시값
 - `sharp`, `aws-sdk-client-mock`, `@smithy/util-stream` 설치 완료
-- `backend/src/tests/users/registerProfileImage.test.ts` 정상 등록 통합 테스트 작성 및 정적 검토 완료. S3 Command 모킹, CloudFront 공통 함수 모킹, 실제 `sharp` 및 Prisma DB 사용. 단색 512×384 PNG fixture, 썸네일 128×128/상세 512×384 WebP 및 MIME 타입, 응답·DB prefix·version 1 검증. `beforeEach`에서 S3/CloudFront mock reset, `afterAll`에서 S3 mock restore 적용
-- 이미지 등록 API 라우트 및 후처리·저장·OCC 구현은 미착수. 신규 테스트 RED 실행 결과는 미확인
+- `PUT /users/me/profile-image` 정상 등록 경로 구현 완료. 인증·요청 형식·Object Key 소유권을 확인한 뒤 썸네일과 상세 WebP를 저장하고, DB prefix와 version을 조건부 갱신한다. 갱신 성공 후 임시 원본을 삭제하고 `thumbnailUrl`, `detailUrl`을 반환한다.
 
 ## Next
 
-- S1 다음 작업: `registerProfileImage.test.ts` RED 확인 후 `PUT /users/me/profile-image` 정상 등록 경로 구현 및 GREEN 확인. 현재 라우트·서비스 미구현. 기존 인증 설정 유지
-- 이후 실패·경계·멱등성·동시성 및 실패 복구 테스트와 구현 확장 → CloudFront Signed URL 조회 및 프론트엔드 연동. 성공 테스트에서 가공 객체가 삭제되지 않는지 추가 검증 권장. 크롭 정확성 등 이미지 가공 세부 테스트는 별도로 작성
+- S1 다음 작업: 등록의 실패·경계 조건과 멱등성·동시성 테스트 및 구현. 실제 이미지 검증 오류의 HTTP 매핑, 동일 UUID 잠금, DB 갱신 충돌과 부분 저장 실패 시 가공 객체 정리가 남아 있다.
+- 등록 API 검증 이후 CloudFront Signed URL 조회 및 프론트엔드 연동. 크롭 정확성 등 이미지 가공 세부 테스트는 별도로 작성
 - 구현 전 해당 작업에 필요한 미결 사항을 PLAN.S3.md에서 확인하고 사용자와 결정. 확정된 설계는 불필요하게 재논의하지 않음
 - 기존 URL은 이전 완료까지 조회 fallback으로 유지. 운영 배포 단계에서 기존 이미지를 S3로 이전하고 검증 후 기존 컬럼 제거
 - AWS SDK 통합 테스트는 `backend/src/tests/aws/`에 위치. `npm test`에서는 기본 제외, `npm run test:aws`로 별도 실행하는 opt-in 설정 유지
@@ -53,7 +52,7 @@
 - 양쪽 type-check, ESLint, production build 및 local/production browser smoke 통과(기존 MVP 검증)
 - AWS SDK 통합 테스트 5개 GREEN(사용자 확인): 임시 자격 증명 획득, `uploads/` Presigned PUT 업로드(200), `profiles/` Signed URL 조회(200 및 본문 일치), 서명 없는 조회(403), `uploads/` Signed URL 조회 차단(403). 공통 CloudFront 함수 분리 후에도 GREEN(사용자 확인)
 - 업로드 URL 발급 Key 및 테스트 변경 후 전체 테스트 GREEN(사용자 확인). 실제 헤더 서명 동작 및 브라우저 업로드 검증은 남음
-- 신규 이미지 등록 정상 경로 통합 테스트 작성·정적 검토 완료. RED/GREEN 실행 결과는 아직 미확인
+- 이미지 등록 정상 경로는 빈 200 응답으로 RED를 확인했고, 구현 뒤 GREEN을 확인했다. 백엔드 사용자 관련 테스트 8개 파일 44개 통과, TypeScript 검사 통과. 등록 통합 테스트는 S3와 CloudFront 서명을 모킹하고 `sharp`와 테스트 DB를 사용한다.
 
 ## Production
 

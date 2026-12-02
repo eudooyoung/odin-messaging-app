@@ -24,3 +24,19 @@ export const createProfileImageUploadUrlSchema = z.object({
     .min(1)
     .max(5 * 1024 * 1024),
 });
+
+export const uploadProfileImageSchema = z.object({
+  objectKey: z
+    .string()
+    .regex(
+      /^uploads\/[1-9][0-9]*\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    ),
+  crop: z
+    .object({
+      x: z.int().nonnegative(),
+      y: z.int().nonnegative(),
+      width: z.int().positive(),
+      height: z.int().positive(),
+    })
+    .refine(({ width, height }) => width === height),
+});

@@ -21,6 +21,8 @@ import {
   type SearchUsersQuery,
   type SearchUsersResponseBody,
   type UpdateUserProfileInput,
+  type UploadProfileImageInput,
+  type UploadProfileImageResponseBody,
   type UserProfileResponseBody,
 } from "./api.types";
 
@@ -80,6 +82,14 @@ export type CreateProfileImageUploadUrlHandler = RequestHandler<
   Record<string, never>,
   CreateProfileImageUploadUrlResponseBody,
   CreateProfileImageUploadUrlInput,
+  Record<string, never>,
+  { userId: number }
+>;
+
+export type UploadProfileImageHandler = RequestHandler<
+  Record<string, never>,
+  UploadProfileImageResponseBody,
+  UploadProfileImageInput,
   Record<string, never>,
   { userId: number }
 >;

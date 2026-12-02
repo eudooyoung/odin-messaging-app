@@ -72,6 +72,22 @@ export const updateUserProfile = (userId: number, updateData: UpdateUserProfileI
     },
   });
 
+export const findUserProfileImageVersion = (userId: number) =>
+  prisma.user.findUnique({
+    where: { id: userId },
+    select: { profileImageVersion: true },
+  });
+
+export const updateUserProfileImage = (
+  userId: number,
+  profileImageVersion: number,
+  profileImageKey: string,
+) =>
+  prisma.user.updateMany({
+    where: { id: userId, profileImageVersion },
+    data: { profileImageKey, profileImageVersion: { increment: 1 } },
+  });
+
 export const searchUsers = (query: string, currentUserId: number) =>
   prisma.user.findMany({
     where: {

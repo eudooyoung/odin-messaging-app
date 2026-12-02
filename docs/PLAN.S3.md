@@ -79,7 +79,7 @@ Users can
 | Field        | Type   | Description                       |
 | ------------ | ------ | --------------------------------- |
 | thumbnailUrl | string | 썸네일 CloudFront Signed URL      |
-| fullUrl      | string | 상세 이미지 CloudFront Signed URL |
+| detailUrl    | string | 상세 이미지 CloudFront Signed URL |
 
 **Error Responses**
 
@@ -125,7 +125,7 @@ Users can
 | :---------: | ----------------------------------------- |
 |  임시 원본  | `uploads/{userId}/{uuid}`                 |
 |   썸네일    | `profiles/{userId}/{uuid}/thumbnail.webp` |
-| 상세 이미지 | `profiles/{userId}/{uuid}/full.webp`      |
+| 상세 이미지 | `profiles/{userId}/{uuid}/detail.webp`    |
 |     DB      | `profiles/{userId}/{uuid}`                |
 
 - CloudFront 읽기 권한은 `profiles/*`로 제한
@@ -192,8 +192,8 @@ Users can
   - [x] Presigned PUT URL 발급 API 구현
   - [ ] 이미지 등록 API
     - [ ] 요청·응답 및 오류 처리
-    - [ ] 원본 조회 및 이미지 검증·후처리 (`sharp`)
-    - [ ] 가공 이미지 저장, DB 갱신 및 객체 정리
+    - [x] 원본 조회 및 이미지 검증·후처리 (`sharp`)
+    - [x] 가공 이미지 저장, DB 갱신 및 객체 정리
     - [ ] 멱등성, 동시성 제어 및 실패 복구
   - [ ] Signed URL 조회 및 프론트엔드 연동
 - [ ] S2. 이미지 교체

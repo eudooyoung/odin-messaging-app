@@ -3,12 +3,14 @@ import {
   getUserProfileService,
   searchUsersService,
   updateUserProfileService,
+  uploadProfileImageService,
 } from "@/services/user.service.js";
 import type {
   CreateProfileImageUploadUrlHandler,
   GetUserProfileHandler,
   SearchUsersHandler,
   UpdateUserProfileHandler,
+  UploadProfileImageHandler,
 } from "@/types/handler.types.js";
 
 export const getUserProfileController: GetUserProfileHandler = async (req, res) => {
@@ -39,4 +41,13 @@ export const createProfileImageUploadUrlController: CreateProfileImageUploadUrlH
   );
 
   res.status(200).json(uploadUrlResponseBody);
+};
+
+export const uploadProfileImageController: UploadProfileImageHandler = async (req, res) => {
+  const uploadProfileImageResponseBody = await uploadProfileImageService(
+    res.locals.userId,
+    req.body,
+  );
+
+  res.status(200).json(uploadProfileImageResponseBody);
 };

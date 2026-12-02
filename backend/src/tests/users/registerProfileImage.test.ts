@@ -60,7 +60,7 @@ describe("PUT /users/me/profile-image", () => {
     const objectKeys = {
       original: `uploads/${user.id}/${uuid}`,
       thumbnail: `profiles/${user.id}/${uuid}/thumbnail.webp`,
-      detail: `profiles/${user.id}/${uuid}/full.webp`,
+      detail: `profiles/${user.id}/${uuid}/detail.webp`,
     };
     vi.mocked(createCloudfrontSignedUrl).mockImplementation((objectKey) =>
       Promise.resolve(`https://${env.cloudfrontDomain}/${objectKey}?Signature=test`),
@@ -86,7 +86,7 @@ describe("PUT /users/me/profile-image", () => {
     // response
     expect(body).toEqual({
       thumbnailUrl: `https://${env.cloudfrontDomain}/${objectKeys.thumbnail}?Signature=test`,
-      fullUrl: `https://${env.cloudfrontDomain}/${objectKeys.detail}?Signature=test`,
+      detailUrl: `https://${env.cloudfrontDomain}/${objectKeys.detail}?Signature=test`,
     });
     // s3 calls
     expect(
