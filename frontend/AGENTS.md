@@ -1,6 +1,6 @@
 # Frontend AGENTS.md
 
-공통 작업 흐름은 [루트 지침](../AGENTS.md)을 따른다. 인증·라우팅·캐시와 REST·WebSocket 계약은 [PLAN.md](../docs/PLAN.md) 및 해당 기능 계획을 기준으로 한다.
+공통 작업 흐름은 [루트 지침](../AGENTS.md)을 따른다. 인증·라우팅·캐시와 REST·WebSocket 계약은 [PLAN.md](../docs/PLAN.md) 및 해당 기능 계획·상세 명세를 기준으로 한다.
 
 ## 구조와 상태
 

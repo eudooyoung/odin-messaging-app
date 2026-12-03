@@ -1,6 +1,6 @@
 # Messaging App — Project Plan
 
-제품 의도와 공통 계약의 기준 문서다. MVP 이후 S3 프로필 이미지 기능의 상세 계약은 [PLAN.S3.md](PLAN.S3.md)에 있다. 현재 작업 상태와 실제 운영 구성은 [STATUS.md](STATUS.md), [INFRA.md](INFRA.md)를 참고한다.
+제품 의도와 공통 계약의 기준 문서다. MVP 이후 S3 프로필 이미지 기능의 계획은 [PLAN.S3.md](PLAN.S3.md), 상세 계약은 [SPEC.S3.md](SPEC.S3.md)에 있다. 현재 작업 상태와 실제 운영 구성은 [STATUS.md](STATUS.md), [INFRA.md](INFRA.md)를 참고한다.
 
 ## 1. 프로젝트 목표 / MVP 범위
 
@@ -131,7 +131,7 @@
 ### Post-MVP
 
 - 이전 session에서 시작한 pending mutation·refresh가 session 전환 후 cache·navigation·cookie에 영향을 주지 않도록 방어.
-- 프로필 이미지 파일 업로드 개선: 비공개 AWS S3 및 Presigned PUT 직접 업로드. 상세 구현 계획은 [PLAN.S3.md](PLAN.S3.md) 참조.
+- 프로필 이미지 파일 업로드 개선: 비공개 AWS S3 및 Presigned PUT 직접 업로드. 기능 계획은 [PLAN.S3.md](PLAN.S3.md), 상세 계약은 [SPEC.S3.md](SPEC.S3.md) 참조.
 
 ### Optional maintenance
 
