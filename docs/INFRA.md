@@ -26,7 +26,7 @@
 - 리전: `ap-northeast-2` (서울)
 - 조직 정책: Personal-AWS Management 계정
 - 신원 관리: Personal-AWS Identity Delegated Admin 계정
-- 서비스 제어 정책: `RegionFloor` (서울 리전 허용)
+- 조직 루트 SCP `p-ngmjofjg`의 `RegionFloor`가 서울 리전을 허용한다. `us-east-1`에서는 Leaves의 `AccountFullAccessRole`에 Pricing Plan Manager의 `ListSubscriptions`, `GetSubscription`, `CreateSubscription` 예외가 적용된다. `UpdateSubscription`은 거부된다.
 
 ### S3
 
@@ -40,6 +40,7 @@
 
 ### CloudFront
 
+- 배포 `E1YJZ7U6ULHIEU`는 2026-12-04 기준 종량제다. Leaves의 정액제 구독 목록이 비어 있다.
 - Origin: S3
 - Origin 접근 인증: Origin Access Control
 - 읽기 허용 범위: `profiles/*`

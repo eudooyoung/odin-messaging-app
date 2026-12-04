@@ -8,6 +8,7 @@
 
 ## Latest verification
 
+- 2026-12-04 Management 계정에서 SCP 변경 후 정책 본문과 루트 연결을 재조회했다. Leaves 계정의 Pricing Plan Manager 목록 조회가 성공했고, IAM 시뮬레이션에서 등급 변경이 계속 거부됐다. [운영 정책 및 구독 상태](INFRA.md#aws)
 - 2026-12-04 프론트엔드 전체 336개 테스트와 백엔드 URL 발급·등록 API 43개 테스트가 통과했다. 백엔드 테스트는 분리된 로컬 DB와 모의 AWS 응답을 사용했다. TypeScript·Vite 빌드, ESLint, 변경 파일 Prettier도 통과했다. Vite 청크 크기 경고와 변경 범위 밖 Prettier 경고는 남아 있다.
 - Chromium 데스크톱·모바일에서 별도 로컬 출처에 대한 실제 CORS 사전 요청, 쿠키 없는 원본 PUT, 크롭 좌표 등록과 썸네일 표시를 확인했다. 인증 계정 변경과 라우트 이탈 중 후속 등록이 중단됨을 확인했다.
 - 운영 S3 사전 요청은 CORS 거부를 반환했다. 운영 브라우저의 S3 PUT 및 등록까지의 연결과 Firefox·WebKit은 미검증이다. [운영 S3 구성](INFRA.md#s3)
