@@ -87,7 +87,6 @@ const submitProfileChanges = async (
   changes: {
     displayName: string;
     bio?: string;
-    profileImage?: string;
   },
 ) => {
   const displayNameInput = await screen.findByRole("textbox", {
@@ -107,21 +106,10 @@ const submitProfileChanges = async (
     }
   }
 
-  const profileImageInput =
-    changes.profileImage === undefined
-      ? undefined
-      : screen.getByRole("textbox", { name: "Profile image" });
-  if (profileImageInput) {
-    await user.clear(profileImageInput);
-    if (changes.profileImage) {
-      await user.type(profileImageInput, changes.profileImage);
-    }
-  }
-
   const submitButton = screen.getByRole("button", { name: "Save profile" });
   await user.click(submitButton);
 
-  return { displayNameInput, bioInput, profileImageInput, submitButton };
+  return { displayNameInput, bioInput, submitButton };
 };
 
 const ProfileQueryObserver = () => {
@@ -160,6 +148,72 @@ describe("ProfilePage", () => {
     });
   });
 
+  describe("photo selection", () => {
+    const pngFile = (name: string) =>
+      new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], name, { type: "image/png" });
+
+    it("reports an invalid format below the photo action without saving the profile", async () => {
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
+      const user = userEvent.setup({ applyAccept: false });
+      const { container } = renderProfilePage(queryClient);
+      const photoButton = await screen.findByRole("button", { name: "Add profile photo" });
+      const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+      await user.upload(picker, new File(["gif"], "profile.gif", { type: "image/gif" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Choose a JPEG, PNG, or WebP image.");
+      expect(photoButton).toHaveAccessibleDescription(alert.textContent);
+      expect(updateUserProfile).not.toHaveBeenCalled();
+    });
+
+    it("clears an error when an accepted photo is selected without submitting the profile", async () => {
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
+      vi.stubGlobal(
+        "createImageBitmap",
+        vi.fn().mockResolvedValue({
+          width: 128,
+          height: 200,
+          close: vi.fn(),
+        }),
+      );
+      const user = userEvent.setup({ applyAccept: false });
+      const { container } = renderProfilePage(queryClient);
+      await screen.findByRole("button", { name: "Add profile photo" });
+      const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+      await user.upload(picker, new File(["gif"], "profile.gif", { type: "image/gif" }));
+      await screen.findByRole("alert");
+      await user.upload(picker, pngFile("portrait.png"));
+
+      expect(await screen.findByText("Selected photo: portrait.png")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(updateUserProfile).not.toHaveBeenCalled();
+    });
+    it("keeps the newest photo when an older selection finishes validating later", async () => {
+      const bitmap = { width: 128, height: 200, close: vi.fn() };
+      const firstDecode = createDeferred<typeof bitmap>();
+      const decode = vi.fn().mockReturnValueOnce(firstDecode.promise).mockResolvedValue(bitmap);
+      vi.stubGlobal("createImageBitmap", decode);
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
+      const user = userEvent.setup();
+      const { container } = renderProfilePage(queryClient);
+      await screen.findByRole("button", { name: "Add profile photo" });
+      const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+      const firstPhoto = pngFile("first.png");
+      await user.upload(picker, firstPhoto);
+      await waitFor(() => expect(decode).toHaveBeenCalledWith(firstPhoto));
+      await user.upload(picker, pngFile("newest.png"));
+      await screen.findByText("Selected photo: newest.png");
+
+      await act(async () => firstDecode.resolve(bitmap));
+
+      expect(screen.getByText("Selected photo: newest.png")).toBeInTheDocument();
+      expect(screen.queryByText("Selected photo: first.png")).not.toBeInTheDocument();
+    });
+  });
+
   describe("profile loading and form state", () => {
     it("loads the current user's profile and shows a loading state while it is pending", () => {
       const pendingProfileResponse = new Promise<Response>(() => undefined);
@@ -187,13 +241,12 @@ describe("ProfilePage", () => {
         "Current User",
       );
       expect(screen.getByRole("textbox", { name: "Bio" })).toHaveValue("Hello from my profile.");
-      expect(screen.getByRole("textbox", { name: "Profile image" })).toHaveValue(
-        "https://example.com/current-user.jpg",
-      );
+      expect(screen.queryByRole("textbox", { name: "Profile image" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add profile photo" })).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Profile ID" })).toHaveValue(baseProfile.handle);
     });
 
-    it("shows empty inputs when the profile bio and profile image are null", async () => {
+    it("shows an empty bio and the add-photo action when the profile bio and image are null", async () => {
       vi.mocked(apiFetch).mockResolvedValue(
         profileResponse({
           ...baseProfile,
@@ -207,7 +260,7 @@ describe("ProfilePage", () => {
         "Current User",
       );
       expect(screen.getByRole("textbox", { name: "Bio" })).toHaveValue("");
-      expect(screen.getByRole("textbox", { name: "Profile image" })).toHaveValue("");
+      expect(screen.getByRole("button", { name: "Add profile photo" })).toBeInTheDocument();
     });
 
     it("preserves unsaved form values after a profile refetch updates the query data", async () => {
@@ -337,19 +390,19 @@ describe("ProfilePage", () => {
   });
 
   describe("successful update", () => {
-    it("updates the profile and related caches after a successful submission", async () => {
+    it("saves only text fields and preserves the legacy image in the profile cache", async () => {
       const updatedProfile: UpdatedUserProfile = {
         username: currentUser.username,
         handle: "updated_handle",
         displayName: "Updated User",
         bio: null,
-        profileImage: null,
+        profileImage: "https://example.com/current-user.jpg",
       };
       vi.mocked(apiFetch)
         .mockResolvedValueOnce(
           profileResponse({
             ...baseProfile,
-            profileImage: "https://example.com/current-user.jpg",
+            profileImage: updatedProfile.profileImage,
           }),
         )
         .mockResolvedValue(
@@ -370,10 +423,9 @@ describe("ProfilePage", () => {
       await user.clear(handleInput);
       await user.type(handleInput, updatedProfile.handle);
 
-      const { displayNameInput, bioInput, profileImageInput } = await submitProfileChanges(user, {
+      const { displayNameInput, bioInput } = await submitProfileChanges(user, {
         displayName: " Updated User ",
         bio: "",
-        profileImage: "",
       });
 
       expect(await screen.findByRole("status")).toHaveTextContent("Profile updated");
@@ -381,7 +433,6 @@ describe("ProfilePage", () => {
         handle: updatedProfile.handle,
         displayName: "Updated User",
         bio: null,
-        profileImage: null,
       });
       expect(
         queryClient.getQueryData(userProfileQueryOptions(updatedProfile.handle).queryKey),
@@ -400,7 +451,6 @@ describe("ProfilePage", () => {
       expect(handleInput).toHaveValue(updatedProfile.handle);
       expect(displayNameInput).toHaveValue(updatedProfile.displayName);
       expect(bioInput).toHaveValue(updatedProfile.bio ?? "");
-      expect(profileImageInput).toHaveValue(updatedProfile.profileImage ?? "");
     });
 
     it("updates auth and public profile caches using the new handle", async () => {
@@ -437,7 +487,6 @@ describe("ProfilePage", () => {
       await submitProfileChanges(user, {
         displayName: updatedProfile.displayName,
         bio: updatedProfile.bio ?? "",
-        profileImage: updatedProfile.profileImage ?? "",
       });
 
       expect(await screen.findByText("Profile updated")).toBeInTheDocument();
@@ -705,17 +754,15 @@ describe("ProfilePage", () => {
       await user.clear(handleInput);
       await user.type(handleInput, "unsaved_handle");
 
-      const { displayNameInput, bioInput, profileImageInput } = await submitProfileChanges(user, {
+      const { displayNameInput, bioInput } = await submitProfileChanges(user, {
         displayName: "Unsaved User",
         bio: "Unsaved bio",
-        profileImage: "https://example.com/unsaved.jpg",
       });
 
       expect(await screen.findByRole("alert")).toHaveTextContent(mutationError.message);
       expect(handleInput).toHaveValue("unsaved_handle");
       expect(displayNameInput).toHaveValue("Unsaved User");
       expect(bioInput).toHaveValue("Unsaved bio");
-      expect(profileImageInput).toHaveValue("https://example.com/unsaved.jpg");
     });
   });
 });

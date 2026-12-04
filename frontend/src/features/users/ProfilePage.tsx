@@ -9,6 +9,7 @@ import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
 import type { AuthUser } from "@/features/auth/auth.type.ts";
 import type { UpdatedUserProfile, UserProfile } from "./user.type.ts";
 import { USER_PROFILE_QUERY_ERROR_MESSAGE, userProfileQueryOptions } from "./userProfileQuery.ts";
+import { ProfilePhotoPicker } from "./ProfilePhotoPicker.tsx";
 import { updateUserProfile } from "./updateUserProfile.ts";
 
 const profileSchema = z.object({
@@ -32,7 +33,6 @@ const profileSchema = z.object({
     .min(1, "Display name is required")
     .max(50, "Display name must be at most 50 characters"),
   bio: z.string().trim().max(300, "Bio must be at most 300 characters"),
-  profileImage: z.string(),
 });
 
 type ProfileInput = z.infer<typeof profileSchema>;
@@ -103,7 +103,6 @@ export function ProfilePage() {
       handle: profile?.handle ?? "",
       displayName: profile?.displayName ?? "",
       bio: profile?.bio ?? "",
-      profileImage: profile?.profileImage ?? "",
     },
   });
   const updateProfileMutation = useMutation({
@@ -112,7 +111,6 @@ export function ProfilePage() {
         handle: input.handle,
         displayName: input.displayName,
         bio: input.bio || null,
-        profileImage: input.profileImage || null,
       }),
     onSuccess: async (updatedProfile) => {
       await syncUpdatedProfileToCache(queryClient, handle, updatedProfile);
@@ -121,7 +119,6 @@ export function ProfilePage() {
           handle: updatedProfile.handle,
           displayName: updatedProfile.displayName,
           bio: updatedProfile.bio ?? "",
-          profileImage: updatedProfile.profileImage ?? "",
         },
         { keepDirtyValues: false },
       );
@@ -176,6 +173,8 @@ export function ProfilePage() {
             className="flex flex-col gap-6 rounded-lg border border-primary-200 bg-primary-50 p-4 md:p-6"
             onSubmit={handleSubmit((input) => updateProfileMutation.mutate(input))}
           >
+            <ProfilePhotoPicker />
+
             <div className={fieldWrapperClassName}>
               <FormField
                 id="handle"
@@ -207,16 +206,6 @@ export function ProfilePage() {
                 error={errors.bio?.message}
                 className={`${inputClassName} min-h-32 resize-none`}
                 {...register("bio")}
-              />
-            </div>
-
-            <div className={fieldWrapperClassName}>
-              <FormField
-                id="profile-image"
-                type="url"
-                label="Profile image"
-                className={inputClassName}
-                {...register("profileImage")}
               />
             </div>
 
