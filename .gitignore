@@ -7,3 +7,6 @@ docs/architecture/*.delivery.json
 
 # Local GPT session handoff
 /docs/HANDOFF.GPT.md
+
+# Local experiment artifacts
+/artifacts/
