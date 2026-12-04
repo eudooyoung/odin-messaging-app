@@ -19,13 +19,16 @@ export const apiFetch = async (path: string, init: RequestInit = {}) => {
     ...init,
     credentials: init.credentials ?? "include",
   };
+  init.signal?.throwIfAborted();
   const response = await fetch(requestUrl, requestInit);
+  init.signal?.throwIfAborted();
 
   if (response.status !== 401 || path === REFRESH_PATH) {
     return response;
   }
 
   const refreshResponse = await refreshAccessToken();
+  init.signal?.throwIfAborted();
 
   if (!refreshResponse.ok) {
     if (refreshResponse.status !== 401) {

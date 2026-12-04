@@ -1,6 +1,5 @@
-import { type PointerEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { getProfilePhotoCrop, type ProfilePhotoCrop } from "./profilePhotoCrop.ts";
-
 import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
 
 const previewWidth = 432;
@@ -18,11 +17,19 @@ type Drag = { id: number; x: number; y: number; crop: ProfilePhotoCrop };
 
 type Props = {
   image: ProfilePhotoImage;
+  isSaving?: boolean;
+  children?: ReactNode;
   onCancel: () => void;
   onSave: (crop: ProfilePhotoCrop) => void;
 };
 
-export function ProfilePhotoCropDialog({ image, onCancel, onSave }: Props) {
+export function ProfilePhotoCropDialog({
+  image,
+  isSaving = false,
+  children,
+  onCancel,
+  onSave,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -92,10 +99,11 @@ export function ProfilePhotoCropDialog({ image, onCancel, onSave }: Props) {
       ref={dialog}
       aria-labelledby={titleId}
       aria-describedby={instructionsId}
+      aria-busy={isSaving}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-120 overflow-y-auto rounded-xl bg-white p-6 text-neutral-900 shadow-2xl ring-1 ring-neutral-200 ring-inset backdrop:bg-[#17241d]/58"
       onCancel={(event) => {
         event.preventDefault();
-        onCancel();
+        if (!isSaving) onCancel();
       }}
     >
       <div className="flex flex-col gap-5">
@@ -118,16 +126,17 @@ export function ProfilePhotoCropDialog({ image, onCancel, onSave }: Props) {
             ref={canvas}
             width={previewWidth}
             height={previewHeight}
-            tabIndex={0}
+            tabIndex={isSaving ? -1 : 0}
+            aria-disabled={isSaving}
             aria-label="Crop position. Use arrow keys to move the photo."
             className="block h-auto w-full cursor-grab touch-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white active:cursor-grabbing"
-            onPointerDown={startDrag}
-            onPointerMove={moveDrag}
+            onPointerDown={isSaving ? undefined : startDrag}
+            onPointerMove={isSaving ? undefined : moveDrag}
             onPointerUp={stopDrag}
             onPointerCancel={stopDrag}
             onLostPointerCapture={stopDrag}
             onKeyDown={(event) => {
-              if (!Object.hasOwn(keyboardDirections, event.key)) return;
+              if (isSaving || !Object.hasOwn(keyboardDirections, event.key)) return;
               event.preventDefault();
               const offset = keyboardDirections[event.key as keyof typeof keyboardDirections];
               const step = event.shiftKey ? 10 : 1;
@@ -164,7 +173,7 @@ export function ProfilePhotoCropDialog({ image, onCancel, onSave }: Props) {
               min={0}
               max={100}
               value={zoom}
-              disabled={!canZoom}
+              disabled={!canZoom || isSaving}
               onChange={(event) => {
                 drag.current = null;
                 setZoom(event.currentTarget.valueAsNumber);
@@ -188,17 +197,20 @@ export function ProfilePhotoCropDialog({ image, onCancel, onSave }: Props) {
           </div>
         </div>
 
+        {children}
         <footer className="flex flex-wrap justify-end gap-2 border-t border-neutral-200 pt-4">
           <button
             type="button"
-            className="min-w-20 rounded-md border border-neutral-300 px-[15px] py-[9px] text-sm font-semibold text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+            disabled={isSaving}
+            className="min-w-20 rounded-md border border-neutral-300 px-[15px] py-[9px] text-sm font-semibold text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
             onClick={onCancel}
           >
             Cancel
           </button>
           <button
             type="button"
-            className="min-w-29 rounded-md bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+            disabled={isSaving}
+            className="min-w-29 rounded-md bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
             onClick={() => onSave(crop)}
           >
             Save photo

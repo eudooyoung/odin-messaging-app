@@ -36,6 +36,7 @@
   - 버킷 List 권한
 - Lifecycle: `uploads/` 1일 후 만료
 - 버킷 버전 관리: 미설정
+- 2026-12-04 운영 버킷은 Netlify 출처에서 `PUT`과 `Content-Type`을 요청한 브라우저 CORS 사전 요청을 `403 AccessForbidden`으로 거부했다. 해당 조합에 일치하는 CORS 규칙이 적용되기 전까지 운영 브라우저의 직접 업로드가 차단된다.
 
 ### CloudFront
 

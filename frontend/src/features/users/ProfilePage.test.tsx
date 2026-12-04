@@ -151,6 +151,27 @@ describe("ProfilePage", () => {
   });
 
   describe("photo selection", () => {
+    const uploadUrl = "https://storage.example.test/upload";
+    const thumbnailUrl = "https://cdn.example.test/thumbnail.webp";
+    const objectKey = "uploads/1/44444444-4444-4444-8444-444444444444";
+
+    const mockRegistration = (
+      registration = Promise.resolve(
+        jsonResponse({
+          thumbnailUrl,
+          detailUrl: "https://cdn.example.test/detail.webp",
+        }),
+      ),
+    ) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response()));
+      vi.mocked(apiFetch).mockImplementation(async (path) => {
+        if (path === "/users/me/profile-image/upload-url")
+          return jsonResponse({ uploadUrl, objectKey });
+        if (path === "/users/me/profile-image") return registration;
+        return profileResponse(baseProfile);
+      });
+    };
+
     beforeEach(() => {
       vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
       // jsdom provides the dialog element without a native modal implementation.
@@ -195,8 +216,8 @@ describe("ProfilePage", () => {
       expect(updateUserProfile).not.toHaveBeenCalled();
     });
 
-    it("clears an error when an accepted photo is selected without submitting the profile", async () => {
-      vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
+    it("uploads an accepted photo and shows the registered thumbnail independently of the profile form", async () => {
+      mockRegistration();
       vi.stubGlobal(
         "createImageBitmap",
         vi.fn().mockResolvedValue({
@@ -219,16 +240,22 @@ describe("ProfilePage", () => {
       expect(screen.getByRole("slider", { name: "Zoom" })).toHaveValue("0");
       await user.click(screen.getByRole("button", { name: "Save photo" }));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(screen.getByText("Crop ready: portrait.png")).toBeInTheDocument();
+      expect(await screen.findByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+      fireEvent.error(screen.getByAltText("Profile photo"));
+      expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Change profile photo" })).toBeVisible();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(updateUserProfile).not.toHaveBeenCalled();
     });
     it("keeps the newest photo when an older selection finishes validating later", async () => {
       const bitmap = { width: 128, height: 200, close: vi.fn() };
       const firstDecode = createDeferred<typeof bitmap>();
-      const decode = vi.fn().mockReturnValueOnce(firstDecode.promise).mockResolvedValue(bitmap);
+      const decode = vi
+        .fn()
+        .mockReturnValueOnce(firstDecode.promise)
+        .mockResolvedValue({ ...bitmap });
       vi.stubGlobal("createImageBitmap", decode);
-      vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
+      mockRegistration();
       const user = userEvent.setup();
       const { container } = renderProfilePage(queryClient);
       await screen.findByRole("button", { name: "Add profile photo" });
@@ -245,9 +272,101 @@ describe("ProfilePage", () => {
       await act(async () => firstDecode.resolve(bitmap));
 
       await user.click(screen.getByRole("button", { name: "Save photo" }));
-      expect(screen.getByText("Crop ready: newest.png")).toBeInTheDocument();
-      expect(screen.queryByText("Crop ready: first.png")).not.toBeInTheDocument();
+      await screen.findByAltText("Profile photo");
+      expect(fetch).toHaveBeenCalledWith(
+        uploadUrl,
+        expect.objectContaining({
+          body: expect.objectContaining({ name: "newest.png" }),
+        }),
+      );
     });
+    it.each(["logout", "account change", "route exit"])(
+      "discards a late registration response after %s",
+      async (transition) => {
+        const registration = createDeferred<Response>();
+        mockRegistration(registration.promise);
+        vi.stubGlobal(
+          "createImageBitmap",
+          vi.fn().mockResolvedValue({
+            width: 128,
+            height: 200,
+            close: vi.fn(),
+          }),
+        );
+        const user = userEvent.setup();
+        const { container, unmount } = renderProfilePage(queryClient);
+        await screen.findByRole("button", { name: "Add profile photo" });
+        await user.upload(
+          container.querySelector<HTMLInputElement>('input[type="file"]')!,
+          pngFile("portrait.png"),
+        );
+        await user.click(await screen.findByRole("button", { name: "Save photo" }));
+
+        const registerCall = vi
+          .mocked(apiFetch)
+          .mock.calls.find(([path]) => path === "/users/me/profile-image");
+        expect(registerCall?.[1]?.signal?.aborted).toBe(false);
+        expect(screen.getByRole("button", { name: "Save photo" })).toBeDisabled();
+        expect(screen.getByRole("slider", { name: "Zoom" })).toBeDisabled();
+
+        await act(async () => {
+          if (transition === "logout") queryClient.clear();
+          if (transition === "account change") {
+            queryClient.setQueryData<AuthUser>(authMeQueryOptions.queryKey, {
+              ...currentUser,
+              id: 2,
+            });
+          }
+          if (transition === "route exit") unmount();
+          expect(registerCall?.[1]?.signal?.aborted).toBe(true);
+          registration.resolve(jsonResponse({ thumbnailUrl }));
+        });
+
+        expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+    );
+
+    it("clears an in-flight presign even if the same account returns before it resolves", async () => {
+      const signed = createDeferred<Response>();
+      vi.mocked(apiFetch).mockImplementation(async (path) =>
+        path === "/users/me/profile-image/upload-url"
+          ? signed.promise
+          : profileResponse(baseProfile),
+      );
+      const upload = vi.fn();
+      vi.stubGlobal("fetch", upload);
+      vi.stubGlobal(
+        "createImageBitmap",
+        vi.fn().mockResolvedValue({
+          width: 160,
+          height: 200,
+          close: vi.fn(),
+        }),
+      );
+      const user = userEvent.setup();
+      const { container } = renderProfilePage(queryClient);
+      await screen.findByRole("button", { name: "Add profile photo" });
+      await user.upload(
+        container.querySelector<HTMLInputElement>('input[type="file"]')!,
+        pngFile("portrait.png"),
+      );
+      await user.click(await screen.findByRole("button", { name: "Save photo" }));
+      const signedRequest = vi
+        .mocked(apiFetch)
+        .mock.calls.find(([path]) => path.endsWith("/upload-url"));
+
+      await act(async () => {
+        queryClient.setQueryData<AuthUser | null>(authMeQueryOptions.queryKey, null);
+        queryClient.setQueryData<AuthUser>(authMeQueryOptions.queryKey, currentUser);
+        expect(signedRequest?.[1]?.signal?.aborted).toBe(true);
+        signed.resolve(jsonResponse({ uploadUrl, objectKey }));
+      });
+
+      expect(upload).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
     it("confirms the current oriented pixel square after zoom and keyboard movement", async () => {
       const onSave = vi.fn();
       const user = userEvent.setup();

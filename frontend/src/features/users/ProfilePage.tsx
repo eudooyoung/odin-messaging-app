@@ -78,7 +78,7 @@ const syncUpdatedProfileToCache = async (
 export function ProfilePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const currentUser = queryClient.getQueryData<AuthUser>(authMeQueryOptions.queryKey);
+  const { data: currentUser } = useQuery({ ...authMeQueryOptions, enabled: false });
   const handle = currentUser?.handle ?? "";
   const {
     data: profile,
@@ -173,7 +173,9 @@ export function ProfilePage() {
             className="flex flex-col gap-6 rounded-lg border border-primary-200 bg-primary-50 p-4 md:p-6"
             onSubmit={handleSubmit((input) => updateProfileMutation.mutate(input))}
           >
-            <ProfilePhotoPicker />
+            {currentUser && currentUser.id === profile?.id && (
+              <ProfilePhotoPicker key={currentUser.id} userId={currentUser.id} />
+            )}
 
             <div className={fieldWrapperClassName}>
               <FormField
