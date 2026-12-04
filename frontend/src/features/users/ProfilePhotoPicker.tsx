@@ -1,13 +1,34 @@
-import { type ChangeEvent, useId, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
+import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
+import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
+import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
 import { profilePhotoAccept, validateProfilePhoto } from "./validateProfilePhoto.ts";
 
-type PhotoSelection = { file: File } | { error: string } | null;
+type PhotoDraft = { file: File; crop: ProfilePhotoCrop };
+type PhotoEditor = { file: File; image: ProfilePhotoImage };
 
 export function ProfilePhotoPicker() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const bitmap = useRef<ImageBitmap | null>(null);
   const latestSelection = useRef(0);
   const feedbackId = useId();
-  const [selection, setSelection] = useState<PhotoSelection>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editor, setEditor] = useState<PhotoEditor | null>(null);
+  const [draft, setDraft] = useState<PhotoDraft | null>(null);
+
+  useEffect(
+    () => () => {
+      latestSelection.current++;
+      bitmap.current?.close();
+    },
+    [],
+  );
+
+  const closeEditor = () => {
+    bitmap.current?.close();
+    bitmap.current = null;
+    setEditor(null);
+  };
 
   const selectPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
@@ -16,11 +37,20 @@ export function ProfilePhotoPicker() {
 
     input.value = "";
     const request = ++latestSelection.current;
-    setSelection(null);
-    const error = await validateProfilePhoto(file);
-    if (request === latestSelection.current) {
-      setSelection(error ? { error } : { file });
+    setError(null);
+    closeEditor();
+    const result = await validateProfilePhoto(file);
+    if (request !== latestSelection.current) {
+      if ("image" in result) result.image.bitmap.close();
+      return;
     }
+    if ("error" in result) {
+      setError(result.error);
+      return;
+    }
+
+    bitmap.current = result.image.bitmap;
+    setEditor({ file, image: result.image });
   };
 
   return (
@@ -35,7 +65,7 @@ export function ProfilePhotoPicker() {
       <button
         type="button"
         className="group flex cursor-pointer flex-col items-center gap-2 rounded-md text-sm font-semibold text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-600"
-        aria-describedby={selection ? feedbackId : undefined}
+        aria-describedby={error || draft ? feedbackId : undefined}
         onClick={() => inputRef.current?.click()}
       >
         <span className="relative grid size-18 place-items-center rounded-full border border-primary-200 bg-[#dceee3] group-hover:bg-primary-100">
@@ -68,19 +98,30 @@ export function ProfilePhotoPicker() {
         </span>
         Add profile photo
       </button>
-      {selection && "error" in selection && (
+      {error ? (
         <p id={feedbackId} className="text-center text-sm text-danger-700" role="alert">
-          {selection.error}
+          {error}
         </p>
+      ) : (
+        draft && (
+          <p
+            id={feedbackId}
+            className="max-w-full text-center text-sm break-all text-neutral-600"
+            role="status"
+          >
+            Crop ready: {draft.file.name}
+          </p>
+        )
       )}
-      {selection && "file" in selection && (
-        <p
-          id={feedbackId}
-          className="max-w-full text-center text-sm break-all text-neutral-600"
-          role="status"
-        >
-          Selected photo: {selection.file.name}
-        </p>
+      {editor && (
+        <ProfilePhotoCropDialog
+          image={editor.image}
+          onCancel={closeEditor}
+          onSave={(crop) => {
+            setDraft({ file: editor.file, crop });
+            closeEditor();
+          }}
+        />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -12,7 +12,9 @@ import { createDeferred } from "@/tests/createDeferred.ts";
 import { createTestQueryClient } from "@/tests/createTestQueryClient.ts";
 import { jsonResponse } from "@/tests/jsonResponse.ts";
 import { ProfilePage } from "./ProfilePage.tsx";
+import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
 import type { UpdatedUserProfile, UserProfile } from "./user.type.ts";
+import { orientProfilePhoto } from "./profilePhotoOrientation.ts";
 import { userProfileQueryOptions } from "./userProfileQuery.ts";
 import { updateUserProfile } from "./updateUserProfile.ts";
 
@@ -149,6 +151,32 @@ describe("ProfilePage", () => {
   });
 
   describe("photo selection", () => {
+    beforeEach(() => {
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      // jsdom provides the dialog element without a native modal implementation.
+      Object.defineProperties(HTMLDialogElement.prototype, {
+        showModal: {
+          configurable: true,
+          value(this: HTMLDialogElement) {
+            this.open = true;
+          },
+        },
+        close: {
+          configurable: true,
+          value(this: HTMLDialogElement) {
+            this.open = false;
+          },
+        },
+      });
+    });
+
+    afterEach(() => {
+      cleanup();
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+      vi.restoreAllMocks();
+    });
+
     const pngFile = (name: string) =>
       new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], name, { type: "image/png" });
 
@@ -186,7 +214,12 @@ describe("ProfilePage", () => {
       await screen.findByRole("alert");
       await user.upload(picker, pngFile("portrait.png"));
 
-      expect(await screen.findByText("Selected photo: portrait.png")).toBeInTheDocument();
+      const dialog = await screen.findByRole("dialog", { name: "Crop profile photo" });
+      expect(dialog).toBeVisible();
+      expect(screen.getByRole("slider", { name: "Zoom" })).toHaveValue("0");
+      await user.click(screen.getByRole("button", { name: "Save photo" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByText("Crop ready: portrait.png")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(updateUserProfile).not.toHaveBeenCalled();
     });
@@ -203,14 +236,56 @@ describe("ProfilePage", () => {
 
       const firstPhoto = pngFile("first.png");
       await user.upload(picker, firstPhoto);
-      await waitFor(() => expect(decode).toHaveBeenCalledWith(firstPhoto));
+      await waitFor(() =>
+        expect(decode).toHaveBeenCalledWith(firstPhoto, { imageOrientation: "from-image" }),
+      );
       await user.upload(picker, pngFile("newest.png"));
-      await screen.findByText("Selected photo: newest.png");
+      await screen.findByRole("dialog", { name: "Crop profile photo" });
 
       await act(async () => firstDecode.resolve(bitmap));
 
-      expect(screen.getByText("Selected photo: newest.png")).toBeInTheDocument();
-      expect(screen.queryByText("Selected photo: first.png")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Save photo" }));
+      expect(screen.getByText("Crop ready: newest.png")).toBeInTheDocument();
+      expect(screen.queryByText("Crop ready: first.png")).not.toBeInTheDocument();
+    });
+    it("confirms the current oriented pixel square after zoom and keyboard movement", async () => {
+      const onSave = vi.fn();
+      const user = userEvent.setup();
+      const image = orientProfilePhoto({ width: 601, height: 301 } as ImageBitmap, 6);
+      render(<ProfilePhotoCropDialog image={image} onCancel={vi.fn()} onSave={onSave} />);
+      const slider = screen.getByRole("slider", { name: "Zoom" });
+      const preview = screen.getByLabelText("Crop position. Use arrow keys to move the photo.");
+
+      for (let zoom = 1; zoom <= 100; zoom++) {
+        fireEvent.change(slider, { target: { value: String(zoom) } });
+      }
+      preview.focus();
+      await user.keyboard("{ArrowLeft}{ArrowDown}");
+      await user.click(screen.getByRole("button", { name: "Save photo" }));
+
+      expect(onSave).toHaveBeenCalledWith({ x: 88, y: 236, width: 128, height: 128 });
+    });
+
+    it("cancels the crop and allows picking the same file again", async () => {
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
+      vi.stubGlobal(
+        "createImageBitmap",
+        vi.fn().mockResolvedValue({ width: 127, height: 200, close: vi.fn() }),
+      );
+      const user = userEvent.setup();
+      const { container } = renderProfilePage(queryClient);
+      await screen.findByRole("button", { name: "Add profile photo" });
+      const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const photo = pngFile("small.png");
+
+      await user.upload(picker, photo);
+      expect(await screen.findByRole("slider", { name: "Zoom" })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByText("Crop ready: small.png")).not.toBeInTheDocument();
+      await user.upload(picker, photo);
+      expect(await screen.findByRole("dialog", { name: "Crop profile photo" })).toBeVisible();
+      expect(updateUserProfile).not.toHaveBeenCalled();
     });
   });
 
