@@ -2,29 +2,91 @@
 
 ## 목표
 
-> AWS S3를 프로필 이미지 저장소로 사용한다.
+> 로컬 이미지를 프로필 이미지로 등록하는 기능을 구현한다.
+> AWS S3를 저장소로 사용한다.
 
 ## 요구사항
 
-Users can
+- 프로필 이미지 기능은 <ins>인증된 사용자</ins>만 사용할 수 있다.
+- 사용자는 자신의 프로필 이미지를 <ins>등록</ins>할 수 있다.
+- 사용자는 자신의 프로필 이미지를 <ins>교체</ins>할 수 있다.
+- 사용자는 자신의 프로필 이미지를 <ins>삭제</ins>할 수 있다.
+- 사용자는 프로필 이미지를 <ins>조회</ins>할 수 있다.
 
-- **upload** their profile images
-- **update** their profile images
-- **delete** their profile images
-- **see** profile images
+## 기능별 설계
 
-## 설계 결정
+### Upload
 
-- 업로드: Presigned PUT URL
-- 후처리: Backend + `sharp`
-- 조회: CloudFront Signed URL
-- DB:
-  - `profileImageKey`에 Object Key prefix 저장
-  - 기존 `profileImage` URL은 운영 데이터 이전 완료 후 삭제
-- AWS 인증:
-  - Local: IAM Roles Anywhere
-  - Render: IAM User
-  - EC2: IAM Role
+#### 유스케이스 명세
+
+- **Actor:**
+  - 사용자
+- **기본 흐름:**
+  1. 사용자는 프로필 페이지에 진입한다.
+  2. 사용자는 이미지를 선택한다.
+  3. Leaves 시스템은 이미지의 유효성을 검증한다.
+  4. 사용자는 크롭 영역을 조정한다.
+  5. 사용자는 이미지 등록을 요청한다.
+  6. Leaves 시스템은 이미지 등록 과정을 처리한다.
+  7. Leaves 시스템은 등록된 이미지를 표시한다.
+- **대안 흐름:**
+  - 사용자는 `ii` 에서 이미지 선택을 취소하고 `i`로 돌아간다.
+  - 사용자는 `iv` 에서 이미지 크롭을 취소하고 `i`로 돌아간다.
+- **예외 흐름:**
+  - Leaves 시스템은 `iii`에서 검증 실패 시 오류를 표시하고 `i`로 돌아간다.
+  - Leaves 시스템은 `vi`에서 등록 실패 시 오류를 표시하고 크롭 상태를 유지한다. 사용자는 등록을 다시 요청할 수 있다.
+
+#### Server-side Workflow
+
+```mermaid
+---
+config:
+  theme: redux-color
+---
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant S as Server
+    participant D as DB
+    C->>S: 이미지 등록 요청
+    Activate S
+    S-->>S: 이미지 검증·가공
+    S->>S3: 썸네일·상세 이미지 저장
+    S->>D: 이미지 공통 키 저장
+    S-->>S: Cloudfront Signed URL 발급
+    S->>C: Cloudfront Signed URL 응답
+    Deactivate S
+```
+
+#### 정책
+
+- **접근 제한**
+  - 인증된 사용자가 자신의 프로필 이미지만 등록할 수 있음
+- **입력 제한**
+  - 형식: JPEG, PNG, WebP
+  - 애니메이션 미지원
+  - 최대 용량: 5MB
+  - 최대 픽셀 수: 2,500만
+- **이미지 가공**
+  - 썸네일: 128 × 128px
+  - 썸네일 크롭: 사용자 지정 정사각형
+  - 상세 이미지: 긴 변 최대 2048px
+  - 상세 이미지 크롭: 원본 비율 유지
+  - 출력 형식: WebP
+  - 메타데이터: EXIF 방향 보정 후 불필요한 메타데이터 제거
+- **원자성**
+  - `#3`의 각 작업 모두 성공 시에만 `#4`로 진행
+  - `#4`실패 확정 시 `#3` 작업 취소
+  - `#4`성공을 등록 완료 시점으로 간주
+- **멱등성**
+  - 보장 범위 제외
+- **동시성**
+  - 동시 실행 허용
+  - 마지막 DB 갱신 성공 결과를 최종 상태로 인정
+- **객체 관리**
+  - 요청별 S3 객체 키 격리
+  - 미참조 객체의 잔존 허용
+  - 원본이미지는 저장하지 않음
 
 ## 작업 단계
 
@@ -51,3 +113,12 @@ Users can
 - [ ] S5. 운영 환경 인증 구성
   - [ ] Render IAM User 자격 증명 및 CloudFront 서명 키 주입
 - [ ] 운영 기존 이미지 데이터 이전 및 기존 컬럼 제거
+
+<!-- ## 기술 스택
+
+- 후처리: Backend + `sharp`
+- 조회: CloudFront Signed URL
+- AWS 인증:
+  - Local: IAM Roles Anywhere
+  - Render: IAM User
+  - EC2: IAM Role -->
