@@ -1,206 +1,210 @@
-# Profile Image Management via S3 — Specification
+# Profile Image Management via S3 - Specification
 
-## 백엔드
+## 프로필 이미지 등록
 
 ### API 계약
 
-#### `POST /users/me/profile-image/upload-url`
+`PUT /users/me/profile-image`
 
-프로필 이미지 업로드용 Presigned PUT URL 발급
+- **Request**
+  - Content-Type: `multipart/form-data`
+  - Body
 
-**Request Body**
+    | Field    | Type    | Required | Constraints            |
+    | -------- | ------- | -------- | ---------------------- |
+    | image    | binary  | Yes      | Image Constraints 참조 |
+    | cropX    | integer | Yes      | `>= 0`                 |
+    | cropY    | integer | Yes      | `>= 0`                 |
+    | cropSize | integer | Yes      | `>= 1`                 |
 
-| Field       | Type    | Required | Constraints                       |
-| ----------- | ------- | -------- | --------------------------------- |
-| contentType | string  | Yes      | image/jpeg, image/png, image/webp |
-| size        | integer | Yes      | 1~5,242,880 bytes (5 MB)          |
+  - Image Constraints
+    - 형식: `["jpeg", "png", "webp"].includes(format)`
+    - 애니메이션 미지원
+    - 용량: `file.size <= 5 * 1024 ** 2`
+    - 픽셀 수: `width * height <= 25_000_000`
 
-**Response**
+- **Response**
+  - Status
+    - 최초 등록: `201 Created`
+    - 교체: `200 OK`
+  - Content-Type: `application/json`
+  - Body
 
-| Field     | Type   | Description       |
-| --------- | ------ | ----------------- |
-| uploadUrl | string | Presigned PUT URL |
-| objectKey | string | S3 Object Key     |
+    | Field        | Type   | Description                  |
+    | ------------ | ------ | ---------------------------- |
+    | thumbnailUrl | string | 썸네일 CloudFront Signed URL |
 
-**Error Responses**
+  - Errors
 
-- 400: Invalid image request (`INVALID_IMAGE_REQUEST`)
-  - `contentType` 누락 또는 지원하지 않는 MIME 타입
-  - `size` 누락 또는 정수가 아닌 값
-  - `size`가 1 byte 미만 또는 5,242,880 bytes 초과
-- 401: Unauthorized
-- 413: Payload Too Large (JSON 본문 100 KiB 초과)
-- 500: Internal server error
+    | Status                      | Conditions                                           |
+    | --------------------------- | ---------------------------------------------------- |
+    | `400 Bad Request`           | 요청 형식·데이터·이미지 검증 실패(픽셀 수 초과 포함) |
+    | `401 Unauthorized`          | 인증 실패                                            |
+    | `413 Content Too Large`     | 이미지 파일 용량 초과                                |
+    | `500 Internal Server Error` | 서버 내부 처리 실패                                  |
 
-**Rules**
+- **Notes**
+  - 이미지 파일 용량 제한은 바이트 단위이며 multipart 부가 데이터는 제외
+  - 크롭 좌표 필드는 10진 정수 문자열로 전송
+  - 각 필드는 한 번만 전송
+  - 크롭 좌표는 EXIF 방향 보정된 원본 이미지 기준의 픽셀 단위 정수
+  - 크롭 영역은 이미지 범위 이내여야 함
+  - `thumbnailUrl` 만료 시점(ms): `expiresAt = issuedAt + 60_000`
 
-- Object Key 형식: `uploads/{userId}/{uuid}`
-- 유효기간 5분
+### 백엔드
 
-#### `PUT /users/me/profile-image`
+#### 워크플로우
 
-프로필 이미지 업로드
+- **기본 흐름**
+  `1` - 이미지 등록 요청 수신
+  `2` - 사용자 인증
+  `3` - multipart 요청 파싱
+  `4` - 요청 데이터 검증
+  `5` - 이미지 검증·가공
+  `6` - S3에 썸네일·상세 이미지 저장
+  `7` - DB에 이미지 공통 키 저장
+  `8` - 썸네일 CloudFront Signed URL 발급
+  `9` - 최초 등록은 `201 Created`, 교체는 `200 OK` 응답
 
-**Request Body**
+- **예외 흐름**
 
-| Field       | Type    | Required | Constraints                |
-| ----------- | ------- | -------- | -------------------------- |
-| objectKey   | string  | Yes      | `uploads/{userId}/{uuid}`  |
-| crop.x      | integer | Yes      | 0 이상                     |
-| crop.y      | integer | Yes      | 0 이상                     |
-| crop.width  | integer | Yes      | 1 이상, crop.height와 동일 |
-| crop.height | integer | Yes      | 1 이상, crop.width와 동일  |
+  | 단계 | 조건                  |           처리           | 응답 |
+  | ---- | --------------------- | :----------------------: | ---- |
+  | `2`  | 인증 실패             |            -             | 401  |
+  | `3`  | 요청 형식 오류        |            -             | 400  |
+  | `3`  | 이미지 파일 용량 초과 |            -             | 413  |
+  | `4`  | 요청 데이터 검증 실패 |            -             | 400  |
+  | `5`  | 이미지 내용 검증 실패 |            -             | 400  |
+  | `6`  | 저장 성공 확인 실패   | 해당 요청 객체 삭제 시도 | 500  |
+  | `7`  | 갱신 실패 확정        | 해당 요청 객체 삭제 시도 | 500  |
+  | `7`  | 갱신 결과 불명        |        객체 유지         | 500  |
 
-**Response**
+#### 정책
 
-| Field        | Type   | Description                       |
-| ------------ | ------ | --------------------------------- |
-| thumbnailUrl | string | 썸네일 CloudFront Signed URL      |
-| detailUrl    | string | 상세 이미지 CloudFront Signed URL |
-
-**Error Responses**
-
-- 400: Invalid request (요청 형식 또는 크롭 좌표 오류)
-- 401: Unauthorized
-- 403: Forbidden (다른 사용자의 Object Key)
-- 404: Not found (원본 객체 없음 및 동일 UUID 미등록)
-- 409: Conflict (OCC 충돌 및 현재 등록된 UUID 불일치)
-- 413: Payload Too Large (JSON 본문 100 KiB 초과)
-- 422: Unprocessable content (이미지 검증 실패)
-- 500: Internal server error (이미지 처리 또는 저장 실패)
-
-**Rules**
-
-- Object Key 및 소유권 검증
-- 중복 등록 확인 및 version 조회
-- 등록 시도별 `attemptId` 생성
-- 실패 시 객체 삭제 및 실패 복구 정책 적용
-
-### 세부 정책
-
-#### 이미지 입력·후처리·출력
-
-- 입력:
-  - JPEG, PNG, WebP
-  - 최대 5 MB
-  - 최대 25,000,000 pixels
-
-- 후처리
-
-  | Type      | Resolution         | Aspect Ratio   | Crop        |
-  | --------- | ------------------ | -------------- | ----------- |
-  | Thumbnail | 128 × 128 px       | 1:1            | 사용자 지정 |
-  | Full      | 긴 변 최대 2048 px | 원본 비율 유지 | 없음        |
-  - Full은 긴 변이 2048 px 이하인 원본을 확대하지 않음
-  - Thumbnail은 크롭 영역이 128 px 미만이어도 보간하여 128 × 128 px로 생성
-
-- 출력:
-  - WebP
-  - EXIF 방향 보정 후 불필요한 메타데이터 제거
-
-#### Object Key
-
-| 구분        | 문자열                                                |
-| ----------- | ----------------------------------------------------- |
-| 임시 원본   | `uploads/{userId}/{uuid}`                             |
-| 썸네일      | `profiles/{userId}/{uuid}/{attemptId}/thumbnail.webp` |
-| 상세 이미지 | `profiles/{userId}/{uuid}/{attemptId}/detail.webp`    |
-| DB          | `profiles/{userId}/{uuid}/{attemptId}`                |
-
-- `uuid`는 업로드 식별자
-- `attemptId`는 서버가 생성하는 등록 시도별 고유 식별자
-- 서명 및 삭제에는 해당 이미지의 전체 prefix 사용
-- CloudFront 읽기 권한은 `profiles/*`로 제한
-- `uploads/`에 1일 후 만료 Lifecycle 정책 적용
-
-#### 이미지 검증
-
-- Object Key 형식 및 인증된 사용자와의 소유권 일치 여부 확인
-- `GetObject`로 원본 조회. 객체 존재 여부 및 실제 용량 검증
-- `sharp`를 사용해 정상 디코딩 가능 여부 검증
-- 크롭 좌표는 EXIF 방향 보정된 원본 기준 픽셀 단위 정수. 이미지 범위 이내의 정사각형 영역만 허용
-
-#### 객체 삭제 및 실패 복구
-
-| Case                             | 가공 이미지 |
-| -------------------------------- | ----------- |
-| 등록 성공                        | 유지        |
-| 가공·저장 또는 DB 갱신 실패 확정 | 삭제        |
-| DB 갱신 결과 불명                | 유지        |
-
-- 임시 원본 삭제는 Lifecycle에 전적으로 위임
-- 실패 시 해당 등록 시도의 가공 이미지만 삭제
-- DB 갱신 결과 불명 시 가공 이미지 유지 및 오류 로그 기록
-- 가공 이미지의 자동 복구 및 정리는 도입하지 않음
-- 가공 이미지 삭제 실패 시 재시도 후 최종 실패 시 오류 로그 기록
-
-#### ==멱등성 및 동시성 제어==
-
+- **접근 제한**
+  - 인증된 사용자가 자신의 프로필 이미지만 등록할 수 있음
+- **입력 검증**
+  - 실제 바이너리 형식 검증
+  - APNG 및 애니메이션 WebP 검증
+  - 전체 이미지 디코딩 전에 픽셀 수 제한 적용
+- **이미지 가공**
+  - 썸네일 크기(px): `width = height = 128`
+  - 썸네일 크롭: EXIF 방향 보정(회전 및 반전) 후 크롭 적용
+  - 상세 이미지: 원본 비율을 유지하며 축소 비율 적용(`scale = Math.min(1, 2048 / Math.max(width, height))`)
+  - 출력 형식: WebP
+  - 메타데이터: EXIF 방향 보정 후 불필요한 메타데이터 제거
+- **등록 일관성**
+  - 두 이미지 모두 저장 성공이 확인된 경우에만 DB 갱신
+  - DB 갱신 성공을 등록 완료 시점으로 간주
+  - 응답 상태 코드 결정(DB 갱신 직전 기준): `imageKey === null ? 201 : 200`
 - **멱등성**
-  - 원본 조회 전 현재 등록된 이미지의 `uuid` 확인
-  - 동일 `uuid`가 등록되어 있으면 DB에 저장된 prefix의 Signed URL과 200 반환
-  - 원본 조회 결과 객체가 없으면 현재 등록된 `uuid` 재확인. 동일하면 기존 이미지의 Signed URL과 200 반환, 아니면 404 반환
+  - 보장 범위 제외
+- **동시성**
+  - 동시 실행 허용
+  - 마지막 DB 갱신 성공 결과를 최종 상태로 인정
+- **객체 관리**
+  - 요청별 S3 객체 키 격리
+  - 보상 삭제는 해당 요청의 객체로 제한
+  - 미참조 객체의 잔존 허용
+  - 원본 이미지 저장하지 않음
+- **오류 처리**
+  - 예외 발생 시 이후 기본 흐름 중단
+  - 예상하지 못한 내부 오류는 500 반환
+  - 등록 완료 이후 발생한 오류는 등록 상태에 영향을 주지 않음
+- **기술적 결정**
+  - 사용자 인증: JWT
+  - multipart 요청 파싱: Multer
+  - 요청 데이터 검증: Zod
+  - 애니메이션 검증: is-animated
+  - 이미지 검증·가공: Sharp(픽셀 수 제한은 limitInputPixels 사용)
+  - S3 객체 저장·삭제: AWS SDK
+  - DB 갱신: Prisma
 
-- **동시성 제어**
-  - 낙관적 동시성 제어(OCC) 및 보상 처리
-  - `User.profileImageVersion` 컬럼 사용
-  - 후처리 전 version 조회
-  - 가공 이미지 두 개가 모두 저장된 후 version이 일치하는 경우에만 Key 갱신 및 version 증가
-  - OCC 충돌 시 해당 시도의 가공 이미지 삭제 및 현재 등록된 `uuid` 재확인
-    - 동일 `uuid`: DB에 저장된 prefix의 Signed URL과 200 반환
-    - 다른 `uuid` 또는 등록된 이미지 없음: 409 반환
-  - 명시적 DB 행 잠금 및 UUID 메모리 Lock은 사용하지 않음
-  - S3 통신 및 이미지 처리 중 DB 트랜잭션을 유지하지 않음
+### 프론트엔드
 
-#### 미결 사항
+#### 워크플로우
 
-- WebP 압축 품질
-- Signed URL 응답 필드명 및 유효기간
-- Presigned URL 재사용으로 임시 원본이 덮어쓰이거나 재생성되는 경우의 처리
-- 현재 이미지가 교체된 후 이전 UUID로 재요청하는 경우의 처리
+- **기본 흐름**
+  `1` - 아바타 클릭 이벤트 수신
+  `2` - 이미지 선택창 표시
+  `3` - 이미지 선택 이벤트 수신
+  `4` - 이미지 사전 검증
+  `5` - 크롭 모달 표시
+  `6` - 등록 버튼 클릭 이벤트 수신
+  `7` - 크롭 좌표 확정
+  `8` - 등록 진행 상태 전환
+  `9` - 이미지 등록 api 요청
+  `10` - 성공 응답 수신
+  `11` - 크롭 모달 닫기
+  `12` - 프로필 이미지 갱신
 
-## 프론트엔드
+- **대안 흐름**
 
-### 이미지 등록
+  | 단계 | 조건                            | 처리                             |
+  | ---- | ------------------------------- | -------------------------------- |
+  | `2`  | 이미지 선택 취소 이벤트 수신    | 기존 화면 유지                   |
+  | `5`  | 크롭 영역 조정 이벤트 수신      | 크롭 영역 갱신(반복 가능)        |
+  | `5`  | 크롭 취소 버튼 클릭 이벤트 수신 | 크롭 모달 닫기 및 기존 화면 유지 |
 
-- 시각적 명세: [profile.fig](../design/profile.fig)
-- 폰트 및 입력값 누락을 구현 요구사항으로 간주하지 않음
+- **예외 흐름**
 
-#### 이미지 선택 및 크롭
+  | 단계   | 조건                                                     | 처리                                                           |
+  | ------ | -------------------------------------------------------- | -------------------------------------------------------------- |
+  | `4`    | 이미지 사전 검증 실패                                    | 오류 표시 및 기존 화면 유지                                    |
+  | `9~10` | 최초 401 응답 수신                                       | 공통 인증 처리(토큰 갱신, 성공 시 원 요청 1회 재시도)          |
+  | `9~10` | 인증 세션 종료                                           | 등록 과정 종료, 크롭 모달 닫기 및 선택한 이미지·크롭 상태 폐기 |
+  | `9~10` | 인증 세션이 유지된 상태에서 최종 요청 실패 또는 타임아웃 | 등록 진행 상태 해제, 오류 표시, 크롭 상태 유지 및 재요청 허용  |
+  | `12`   | 이미지 로딩 실패                                         | 기본 아바타 표시 및 등록 성공 상태 유지                        |
 
-##### 목적
+#### 정책
 
-- ProfilePage에서 기존 이미지 URL 입력란을 제거
-- 일반 프로필 저장과 이미지 등록을 분리
-- 기존 URL 데이터는 삭제하지 않음
+- **이미지 사전 검증**
+  - API 계약의 Image Constraints를 동일하게 적용
+  - 파일 형식은 MIME type으로 사전 확인하고 실제 바이너리 형식 검증은 백엔드에 위임
+  - 이미지 디코딩 가능 여부 검증
+  - 검증 실패 시 구체적인 오류 원인을 사용자에게 표시
+- **크롭 조작**
+  - 고정 원형 크롭 가이드 사용
+  - 초기 이미지는 중앙에 배치하고 크롭 영역을 채우는 최소 배율 적용
+  - 드래그 및 확대·축소 허용
+  - 크롭 영역은 원본 이미지 범위 이내로 제한
+  - 최소 크롭 크기(px): `minCropSize = Math.min(width, height, 128)`
+  - 최소 크롭 크기 제한은 UI 조작에만 적용
+- **크롭 좌표 변환**
+  - EXIF 방향 보정(회전 및 반전)된 원본 이미지 기준
+  - 크롭 크기 반올림 후 산출한 좌상단 좌표를 x, y로 사용(단위: px)
 
-##### 구현 상세
+    ```ts
+    cropSize = Math.round(size)
+    cropX = Math.max(0, Math.min(width - cropSize, Math.round(x)))
+    cropY = Math.max(0, Math.min(height - cropSize, Math.round(y)))
+    ```
+- **등록 진행 상태**
+  - 등록 진행 중 크롭 모달 유지 및 크롭 조작·버튼 비활성화
+  - 등록 중 사용자 취소 불가
+  - 진행률 계산 가능 시 `progress = loaded / total`(요청 본문 전송 바이트 / 전체 바이트)
+  - 업로드 중 등록 버튼에 원형 진행률 표시기와 `Uploading...` 표시(숫자 백분율 미표시)
+  - 진행률 계산 불가 시 회전 스피너와 `Uploading...` 표시
+  - 업로드 완료 이벤트 수신 후 서버 응답 수신 전까지 회전 스피너와 `Processing...` 표시
+  - 등록 완료 조건: `[200, 201].includes(status)`
+- **실패 복구 및 재요청**
+  - 타임아웃은 인증 갱신 및 재시도 포함 총 60초
+  - 인증 갱신 중 타임아웃 발생 시 등록 과정 종료
+  - 인증 세션 종료 시 선택한 이미지·크롭 상태 폐기
+  - 인증 세션이 유지된 상태에서 최종 실패 또는 타임아웃 발생 시 오류 표시, 선택한 이미지 및 크롭 상태 유지, 사용자 조작 재활성화
+  - 사용자 재요청 시 전체 이미지 등록 API 요청 재실행
+  - 자동 재시도 미지원(공통 인증 갱신에 따른 재시도 제외)
+- **등록 결과 반영**
+  - 등록 성공 시 크롭 모달 닫기
+  - 응답의 `thumbnailUrl`을 이용해 사용자 정보 캐시 직접 갱신
+  - 동시 요청에 따른 화면과 DB 상태의 일시적 불일치 허용
+  - 이미지 로딩 실패 시 기본 아바타 표시
+- **기술적 결정**
+  - 파일 형식·용량 확인: File API
+  - 애니메이션 검증: is-animated
+  - 이미지 디코딩·픽셀 수 확인: createImageBitmap
+  - 크롭 UI·좌표 계산: Canvas API를 이용한 직접 구현
+  - 이미지 등록 요청·업로드 진행률 측정: XMLHttpRequest
+  - 공통 인증 처리: 기존 apiFetch의 인증 복구 로직을 전송 방식과 분리하여 Fetch와 XMLHttpRequest에서 공유(토큰 갱신 요청은 Fetch 유지, 동시 갱신 방지 및 원 요청 1회 재시도 유지)
+  - 사용자 정보 캐시 갱신: TanStack Query의 setQueryData
 
-- 아바타를 클릭하면 파일 선택창을 표시
-- 이미지 입력 조건(형식, 용량, 픽셀 수)과 디코딩 가능 여부를 검증
-  - 실패 시 아바타 아래에 오류를 표시
-- 유효한 이미지 선택 후 크롭 모달을 표시
-  - 고정 원형 크롭 가이드
-    - 초기 이미지는 중앙에 배치
-    - 크롭 영역을 채우는 최소 배율로 표시
-  - 이미지 드래그
-    - 실제 정사각형 크롭 영역이 원본 범위를 벗어나지 않도록 제한
-  - 이미지 확대·축소 슬라이더
-    - 확대 시 크롭 영역의 짧은 변은 최소 128 px로 제한
-    - 원본의 짧은 변이 128 px 미만이면 추가 확대를 허용하지 않음
-- Cancel은 등록하지 않고 모달을 닫음
-- Save photo는 EXIF 방향 보정된 원본 기준 정수 크롭 좌표를 확정하고 등록 진행
-
-##### 등록 및 실패 복구
-
-- Presigned URL 발급 → S3 원본 PUT → 이미지 등록 API 순서로 실행
-- 등록 진행 중에는 모달을 유지하고 크롭 조작 및 버튼을 비활성화
-- 실패 시 크롭 상태를 유지하고 오류를 표시
-  - 일시적 실패는 사용자가 Retry를 누를 때 실패 단계부터 재시도
-  - 업로드 완료 후 등록 실패는 동일 objectKey와 크롭 좌표를 재사용
-- 등록 API가 404를 반환하면 재시도 시 URL 재발급 및 원본 업로드부터 진행
-- 422 등 이미지 자체의 문제는 다른 이미지 선택을 유도
-- 409는 충돌을 표시
-- 등록 성공 시 모달을 닫고 응답의 thumbnailUrl로 등록된 이미지를 즉시 표시
-  - 이미지 로딩 실패 시 기본 아바타를 표시하고 등록 성공 상태를 유지
-- 새로고침·재접속 후 이미지 조회, 다른 사용자의 이미지 조회 및 기존 이미지 교체는 현재 구현 단계 범위에서 제외
