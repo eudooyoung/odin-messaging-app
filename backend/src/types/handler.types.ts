@@ -5,8 +5,6 @@ import {
   type CreateConversationResponseBody,
   type CreateMessageInput,
   type CreateMessageResponseBody,
-  type CreateProfileImageUploadUrlInput,
-  type CreateProfileImageUploadUrlResponseBody,
   type GetConversationsQuery,
   type GetConversationsResponseBody,
   type GetMessagesResponseBody,
@@ -23,8 +21,6 @@ import {
   type SearchUsersQuery,
   type SearchUsersResponseBody,
   type UpdateUserProfileInput,
-  type UploadProfileImageInput,
-  type UploadProfileImageResponseBody,
   type UserProfileResponseBody,
 } from "./api.types";
 
@@ -78,22 +74,6 @@ export type SearchUsersHandler = RequestHandler<
   Record<string, never>,
   SearchUsersQuery,
   { userId: number; query: string }
->;
-
-export type CreateProfileImageUploadUrlHandler = RequestHandler<
-  Record<string, never>,
-  CreateProfileImageUploadUrlResponseBody,
-  CreateProfileImageUploadUrlInput,
-  Record<string, never>,
-  { userId: number }
->;
-
-export type UploadProfileImageHandler = RequestHandler<
-  Record<string, never>,
-  UploadProfileImageResponseBody,
-  UploadProfileImageInput,
-  Record<string, never>,
-  { userId: number }
 >;
 
 export type RegisterProfileImageHandler = RequestHandler<

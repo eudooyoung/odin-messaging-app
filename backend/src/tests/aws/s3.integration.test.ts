@@ -1,136 +1,52 @@
 import { env } from "@/config/env.config";
 import { createCloudfrontSignedUrl } from "@/lib/cloudfront";
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { deleteObject, putObject } from "@/lib/s3";
+import { S3Client } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
+
+const objectBody = Buffer.from("CloudFront test");
 
 describe("S3", () => {
-  let client: S3Client;
-
-  beforeEach(() => {
-    client = new S3Client({});
-  });
-
-  afterEach(() => {
-    client.destroy();
-  });
-
   it("gets temporary credential", async () => {
-    const credential = await client.config.credentials();
-
-    expect(credential).toMatchObject({
-      accessKeyId: expect.any(String),
-      secretAccessKey: expect.any(String),
-      sessionToken: expect.any(String),
-    });
-    expect(credential.expiration?.getTime()).toBeGreaterThan(Date.now());
-  });
-
-  it("uploads an object via a presigned URL", async () => {
-    const objectKey = `uploads/test=${randomUUID()}.txt`;
+    const client = new S3Client({});
     try {
-      const signedUrl = await getSignedUrl(
-        client,
-        new PutObjectCommand({
-          Bucket: env.s3Bucket,
-          Key: objectKey,
-        }),
-        { expiresIn: 60 },
-      );
+      const credential = await client.config.credentials();
 
-      const response = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
-
-      expect(response.status).toBe(200);
+      expect(credential).toMatchObject({
+        accessKeyId: expect.any(String),
+        secretAccessKey: expect.any(String),
+        sessionToken: expect.any(String),
+      });
+      expect(credential.expiration?.getTime()).toBeGreaterThan(Date.now());
     } finally {
-      await client.send(
-        new DeleteObjectCommand({
-          Bucket: env.s3Bucket,
-          Key: objectKey,
-        }),
-      );
+      client.destroy();
     }
   });
 
   it("gets an object via a CloudFront signed URL", async () => {
     const objectKey = `profiles/test-${randomUUID()}.txt`;
     try {
-      // arrange
-      const signedUrl = await getSignedUrl(
-        client,
-        new PutObjectCommand({
-          Bucket: env.s3Bucket,
-          Key: objectKey,
-        }),
-        { expiresIn: 60 },
-      );
-      const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
-      expect(putResponse.status).toBe(200);
-
+      await putObject(objectKey, objectBody, "text/plain");
       const cloudfrontSignedUrl = await createCloudfrontSignedUrl(objectKey);
-
-      // act
       const response = await fetch(cloudfrontSignedUrl);
 
-      // assert
       expect(response.status).toBe(200);
-      expect(await response.text()).toBe("presigned test");
+      expect(await response.text()).toBe(objectBody.toString("utf8"));
     } finally {
-      await client.send(new DeleteObjectCommand({ Bucket: env.s3Bucket, Key: objectKey }));
+      await deleteObject(objectKey);
     }
   });
 
   it("rejects access without a CloudFront signed URL", async () => {
-    const objectKey = `profiles/test=${randomUUID()}.txt`;
+    const objectKey = `profiles/test-${randomUUID()}.txt`;
     try {
-      // arrange
-      const signedUrl = await getSignedUrl(
-        client,
-        new PutObjectCommand({
-          Bucket: env.s3Bucket,
-          Key: objectKey,
-        }),
-        { expiresIn: 60 },
-      );
-      const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
-      expect(putResponse.status).toBe(200);
+      await putObject(objectKey, objectBody, "text/plain");
+      const response = await fetch(`https://${env.cloudfrontDomain}/${objectKey}`);
 
-      const cloudfrontUrlWithoutSign = `https://${env.cloudfrontDomain}/${objectKey}`;
-
-      // act
-      const response = await fetch(cloudfrontUrlWithoutSign);
-
-      // assert
       expect(response.status).toBe(403);
     } finally {
-      await client.send(new DeleteObjectCommand({ Bucket: env.s3Bucket, Key: objectKey }));
-    }
-  });
-
-  it("rejects access to the original image via CloudFront signed URL", async () => {
-    const objectKey = `uploads/test=${randomUUID()}.txt`;
-    try {
-      // arrange
-      const signedUrl = await getSignedUrl(
-        client,
-        new PutObjectCommand({
-          Bucket: env.s3Bucket,
-          Key: objectKey,
-        }),
-        { expiresIn: 60 },
-      );
-      const putResponse = await fetch(signedUrl, { method: "PUT", body: "presigned test" });
-      expect(putResponse.status).toBe(200);
-
-      const cloudfrontSignedUrl = await createCloudfrontSignedUrl(objectKey);
-
-      // act
-      const response = await fetch(cloudfrontSignedUrl);
-
-      // assert
-      expect(response.status).toBe(403);
-    } finally {
-      await client.send(new DeleteObjectCommand({ Bucket: env.s3Bucket, Key: objectKey }));
+      await deleteObject(objectKey);
     }
   });
 });

@@ -1,25 +1,17 @@
 import BadRequestError from "@/errors/badRequestError.js";
 import ConflictError from "@/errors/conflictError.js";
-import ForbiddenError from "@/errors/forbiddenError.js";
 import NotFoundError from "@/errors/notFoundError.js";
 import UnauthorizedError from "@/errors/unauthorizedError.js";
-import UnprocessableContentError from "@/errors/unprocessableContentError.js";
 import { createCloudfrontSignedUrl } from "@/lib/cloudfront";
 import { isHandleUniqueConstraintError } from "@/lib/handleUniqueConstraint.js";
-import { createPresignedPutUrl, deleteObject, getObject, putObject } from "@/lib/s3";
+import { deleteObject, putObject } from "@/lib/s3";
 import {
   findUserProfileByHandle,
-  findUserProfileImageState,
   searchUsers,
   updateUserProfile,
   updateUserProfileImage,
 } from "@/repositories/user.repository.js";
-import type {
-  CreateProfileImageUploadUrlInput,
-  RegisterProfileImageInput,
-  UpdateUserProfileInput,
-  UploadProfileImageInput,
-} from "@/types/api.types.js";
+import type { RegisterProfileImageInput, UpdateUserProfileInput } from "@/types/api.types.js";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import isAnimated from "is-animated";
 import { randomUUID } from "node:crypto";
@@ -60,39 +52,6 @@ export const searchUsersService = async (query: string, currentUserId: number) =
   return users;
 };
 
-export const createProfileImageUploadUrlService = async (
-  userId: number,
-  imageData: CreateProfileImageUploadUrlInput,
-) => {
-  const objectKey = `uploads/${userId}/${randomUUID()}`;
-  const uploadUrl = await createPresignedPutUrl(objectKey, imageData);
-  return { uploadUrl, objectKey };
-};
-
-const readOriginalProfileImage = async (objectKey: string) => {
-  const body = await getObject(objectKey);
-  if (!body) {
-    return undefined;
-  }
-
-  const stream: AsyncIterable<unknown> = body;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of stream) {
-    if (!(chunk instanceof Uint8Array)) {
-      throw new Error("Expected bytes in the S3 object body");
-    }
-
-    size += chunk.byteLength;
-    if (size > 5 * 1024 * 1024) {
-      throw new UnprocessableContentError("Image exceeds the 5 MB limit");
-    }
-    chunks.push(chunk);
-  }
-
-  return Buffer.concat(chunks, size);
-};
-
 const maxImagePixels = 25_000_000;
 
 const getApngFrameCount = (bytes: Buffer) => {
@@ -111,56 +70,37 @@ const getApngFrameCount = (bytes: Buffer) => {
   }
 };
 
-const decodeOriginalProfileImage = async (bytes: Buffer, rejectAnimation = false) => {
+const invalidProfileImage = (message = "Invalid profile image") =>
+  new BadRequestError(message, "INVALID_IMAGE_REQUEST");
+
+const decodeOriginalProfileImage = async (bytes: Buffer) => {
   try {
     const original = sharp(bytes, { limitInputPixels: maxImagePixels }).autoOrient();
     const { format, width, height } = await original.metadata();
     if (format !== "jpeg" && format !== "png" && format !== "webp") {
-      throw new UnprocessableContentError("Unsupported image format");
+      throw invalidProfileImage("Unsupported image format");
     }
 
     if (width * height > maxImagePixels) {
-      throw new UnprocessableContentError("Invalid profile image");
+      throw invalidProfileImage();
     }
 
-    if (rejectAnimation && format !== "jpeg") {
+    if (format !== "jpeg") {
       const frameCount = format === "png" ? getApngFrameCount(bytes) : undefined;
       if (frameCount === undefined ? isAnimated(bytes) : frameCount > 1) {
-        throw new UnprocessableContentError("Animated profile images are not supported");
+        throw invalidProfileImage("Animated profile images are not supported");
       }
     }
 
     // Decode before cropping or encoding so errors in those operations remain processing errors.
     return await original.raw().toBuffer({ resolveWithObject: true });
   } catch (error) {
-    if (error instanceof UnprocessableContentError) {
+    if (error instanceof BadRequestError) {
       throw error;
     }
 
-    throw new UnprocessableContentError("Invalid profile image");
+    throw invalidProfileImage();
   }
-};
-
-const createProfileImageVariants = async (
-  { data, info }: Awaited<ReturnType<typeof decodeOriginalProfileImage>>,
-  { x, y, width, height }: UploadProfileImageInput["crop"],
-) => {
-  if (x + width > info.width || y + height > info.height) {
-    throw new BadRequestError("Crop is outside the image bounds", "INVALID_IMAGE_REQUEST");
-  }
-
-  const original = sharp(data, {
-    raw: { width: info.width, height: info.height, channels: info.channels },
-  });
-  const [thumbnail, detail] = await Promise.all([
-    original.clone().extract({ left: x, top: y, width, height }).resize(128, 128).webp().toBuffer(),
-    original
-      .clone()
-      .resize(2048, 2048, { fit: "inside", withoutEnlargement: true })
-      .webp()
-      .toBuffer(),
-  ]);
-  return { thumbnail, detail };
 };
 
 export const processProfileImage = async ({
@@ -169,19 +109,28 @@ export const processProfileImage = async ({
   cropY,
   cropSize,
 }: RegisterProfileImageInput) => {
-  const original = await decodeOriginalProfileImage(image, true).catch((error: unknown) => {
-    if (error instanceof UnprocessableContentError) {
-      throw new BadRequestError(error.message, "INVALID_IMAGE_REQUEST");
-    }
-    throw error;
-  });
+  const { data, info } = await decodeOriginalProfileImage(image);
+  if (cropX + cropSize > info.width || cropY + cropSize > info.height) {
+    throw invalidProfileImage("Crop is outside the image bounds");
+  }
 
-  return createProfileImageVariants(original, {
-    x: cropX,
-    y: cropY,
-    width: cropSize,
-    height: cropSize,
+  const original = sharp(data, {
+    raw: { width: info.width, height: info.height, channels: info.channels },
   });
+  const [thumbnail, detail] = await Promise.all([
+    original
+      .clone()
+      .extract({ left: cropX, top: cropY, width: cropSize, height: cropSize })
+      .resize(128, 128)
+      .webp()
+      .toBuffer(),
+    original
+      .clone()
+      .resize(2048, 2048, { fit: "inside", withoutEnlargement: true })
+      .webp()
+      .toBuffer(),
+  ]);
+  return { thumbnail, detail };
 };
 
 const deleteUnregisteredProfileImages = async (thumbnailKey: string, detailKey: string) => {
@@ -210,7 +159,7 @@ const rejectedProfileImageUpdateCodes = new Set([
 const storeProfileImage = async (
   userId: number,
   imagePrefix: string,
-  { thumbnail, detail }: Awaited<ReturnType<typeof createProfileImageVariants>>,
+  { thumbnail, detail }: Awaited<ReturnType<typeof processProfileImage>>,
 ) => {
   const thumbnailKey = `${imagePrefix}/thumbnail.webp`;
   const detailKey = `${imagePrefix}/detail.webp`;
@@ -257,60 +206,4 @@ export const registerProfileImageService = async (
   const { created, thumbnailKey } = await storeProfileImage(userId, imagePrefix, variants);
   const thumbnailUrl = await createCloudfrontSignedUrl(thumbnailKey);
   return { created, thumbnailUrl };
-};
-
-const createProfileImageSignedUrls = async (prefix: string) => {
-  const [thumbnailUrl, detailUrl] = await Promise.all([
-    createCloudfrontSignedUrl(`${prefix}/thumbnail.webp`),
-    createCloudfrontSignedUrl(`${prefix}/detail.webp`),
-  ]);
-  return { thumbnailUrl, detailUrl };
-};
-
-const getMatchingImagePrefix = (storedPrefix: string | null | undefined, profilePrefix: string) => {
-  if (storedPrefix === profilePrefix || storedPrefix?.startsWith(`${profilePrefix}/`)) {
-    return storedPrefix;
-  }
-};
-
-export const uploadProfileImageService = async (
-  userId: number,
-  { objectKey: originalObjectKey, crop }: UploadProfileImageInput,
-) => {
-  const uploadPrefix = `uploads/${userId}/`;
-  if (!originalObjectKey.startsWith(uploadPrefix)) {
-    throw new ForbiddenError("Image upload belongs to another user");
-  }
-
-  const user = await findUserProfileImageState(userId);
-  if (!user) {
-    throw new UnauthorizedError("Invalid credentials", "INVALID_CREDENTIALS");
-  }
-
-  const uuid = originalObjectKey.slice(uploadPrefix.length);
-  const profilePrefix = `profiles/${userId}/${uuid}`;
-  const registeredPrefix = getMatchingImagePrefix(user.imageKey, profilePrefix);
-  if (registeredPrefix) {
-    return createProfileImageSignedUrls(registeredPrefix);
-  }
-
-  const findRegisteredPrefix = async () => {
-    const current = await findUserProfileImageState(userId);
-    return getMatchingImagePrefix(current?.imageKey, profilePrefix);
-  };
-
-  const bytes = await readOriginalProfileImage(originalObjectKey);
-  if (!bytes) {
-    const currentPrefix = await findRegisteredPrefix();
-    if (currentPrefix) {
-      return createProfileImageSignedUrls(currentPrefix);
-    }
-    throw new NotFoundError("Image upload not found");
-  }
-
-  const variants = await createProfileImageVariants(await decodeOriginalProfileImage(bytes), crop);
-  const imagePrefix = `${profilePrefix}/${randomUUID()}`;
-  await storeProfileImage(userId, imagePrefix, variants);
-
-  return createProfileImageSignedUrls(imagePrefix);
 };

@@ -47,6 +47,15 @@ describe("PUT /users/me/profile-image multipart request", () => {
     downstream.mockReset();
   });
 
+  it("does not expose the former presigned upload URL endpoint", async () => {
+    await request(createApp())
+      .post("/users/me/profile-image/upload-url")
+      .set("Origin", env.frontendOrigin)
+      .set("Cookie", createAccessTokenCookie(userId))
+      .send({ contentType: "image/png" })
+      .expect(404);
+  });
+
   it.each([
     { size: "a small file", bytes: image },
     { size: "a file of exactly 5 MiB", bytes: Buffer.alloc(maxImageSize) },

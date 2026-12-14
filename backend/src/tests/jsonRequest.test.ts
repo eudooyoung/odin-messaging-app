@@ -8,7 +8,7 @@ const jsonBodyWithSize = (size: number) =>
   JSON.stringify({ padding: "x".repeat(size - Buffer.byteLength('{"padding":""}')) });
 
 it.each([
-  { method: "put", path: "/users/me/profile-image" },
+  { method: "patch", path: "/users/me" },
   { method: "post", path: "/auth/register" },
 ] as const)("returns 400 for malformed JSON sent to $path", async ({ method, path }) => {
   const submission = request(createApp())[method](path);
@@ -22,7 +22,7 @@ it.each([
 
 it("returns 413 with CORS headers when JSON exceeds the parser limit by one byte", async () => {
   await request(createApp())
-    .put("/users/me/profile-image")
+    .patch("/users/me")
     .set("Origin", env.frontendOrigin)
     .type("json")
     .send(jsonBodyWithSize(jsonBodyLimit + 1))
@@ -33,7 +33,7 @@ it("returns 413 with CORS headers when JSON exceeds the parser limit by one byte
 
 it("accepts JSON at the current limit and passes it to authentication", async () => {
   await request(createApp())
-    .put("/users/me/profile-image")
+    .patch("/users/me")
     .set("Origin", env.frontendOrigin)
     .type("json")
     .send(jsonBodyWithSize(jsonBodyLimit))

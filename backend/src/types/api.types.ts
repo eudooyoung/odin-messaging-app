@@ -82,22 +82,8 @@ export type SearchUsersQuery = {
   query: string;
 };
 
-export type CreateProfileImageUploadUrlResponseBody = {
-  uploadUrl: string;
-  objectKey: string;
-};
-
-export type CreateProfileImageUploadUrlInput = {
-  contentType: string;
-  size: number;
-};
-
 export type RegisterProfileImageResponseBody = {
   thumbnailUrl: string;
-};
-
-export type UploadProfileImageResponseBody = RegisterProfileImageResponseBody & {
-  detailUrl: string;
 };
 
 export type RegisterProfileImageInput = {
@@ -105,16 +91,6 @@ export type RegisterProfileImageInput = {
   cropX: number;
   cropY: number;
   cropSize: number;
-};
-
-export type UploadProfileImageInput = {
-  objectKey: string;
-  crop: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  };
 };
 
 export type CreateConversationInput = {
