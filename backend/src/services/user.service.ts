@@ -16,10 +16,12 @@ import {
 } from "@/repositories/user.repository.js";
 import type {
   CreateProfileImageUploadUrlInput,
+  RegisterProfileImageInput,
   UpdateUserProfileInput,
   UploadProfileImageInput,
 } from "@/types/api.types.js";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
+import isAnimated from "is-animated";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 
@@ -91,12 +93,41 @@ const readOriginalProfileImage = async (objectKey: string) => {
   return Buffer.concat(chunks, size);
 };
 
-const decodeOriginalProfileImage = async (bytes: Buffer) => {
+const maxImagePixels = 25_000_000;
+
+const getApngFrameCount = (bytes: Buffer) => {
+  // acTL precedes IDAT and counts animation frames even when the default image is excluded.
+  // is-animated can miss frames separated by ancillary chunks or count a default image as a frame.
+  let offset = 8;
+  while (offset + 12 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    const end = offset + 12 + length;
+    if (end > bytes.length) return;
+
+    const type = bytes.toString("latin1", offset + 4, offset + 8);
+    if (type === "acTL" && length === 8) return bytes.readUInt32BE(offset + 8);
+    if (type === "IDAT" || type === "IEND") return;
+    offset = end;
+  }
+};
+
+const decodeOriginalProfileImage = async (bytes: Buffer, rejectAnimation = false) => {
   try {
-    const original = sharp(bytes, { limitInputPixels: 25_000_000 }).autoOrient();
-    const { format } = await original.metadata();
+    const original = sharp(bytes, { limitInputPixels: maxImagePixels }).autoOrient();
+    const { format, width, height } = await original.metadata();
     if (format !== "jpeg" && format !== "png" && format !== "webp") {
       throw new UnprocessableContentError("Unsupported image format");
+    }
+
+    if (width * height > maxImagePixels) {
+      throw new UnprocessableContentError("Invalid profile image");
+    }
+
+    if (rejectAnimation && format !== "jpeg") {
+      const frameCount = format === "png" ? getApngFrameCount(bytes) : undefined;
+      if (frameCount === undefined ? isAnimated(bytes) : frameCount > 1) {
+        throw new UnprocessableContentError("Animated profile images are not supported");
+      }
     }
 
     // Decode before cropping or encoding so errors in those operations remain processing errors.
@@ -108,6 +139,49 @@ const decodeOriginalProfileImage = async (bytes: Buffer) => {
 
     throw new UnprocessableContentError("Invalid profile image");
   }
+};
+
+const createProfileImageVariants = async (
+  { data, info }: Awaited<ReturnType<typeof decodeOriginalProfileImage>>,
+  { x, y, width, height }: UploadProfileImageInput["crop"],
+) => {
+  if (x + width > info.width || y + height > info.height) {
+    throw new BadRequestError("Crop is outside the image bounds", "INVALID_IMAGE_REQUEST");
+  }
+
+  const original = sharp(data, {
+    raw: { width: info.width, height: info.height, channels: info.channels },
+  });
+  const [thumbnail, detail] = await Promise.all([
+    original.clone().extract({ left: x, top: y, width, height }).resize(128, 128).webp().toBuffer(),
+    original
+      .clone()
+      .resize(2048, 2048, { fit: "inside", withoutEnlargement: true })
+      .webp()
+      .toBuffer(),
+  ]);
+  return { thumbnail, detail };
+};
+
+export const processProfileImage = async ({
+  image,
+  cropX,
+  cropY,
+  cropSize,
+}: RegisterProfileImageInput) => {
+  const original = await decodeOriginalProfileImage(image, true).catch((error: unknown) => {
+    if (error instanceof UnprocessableContentError) {
+      throw new BadRequestError(error.message, "INVALID_IMAGE_REQUEST");
+    }
+    throw error;
+  });
+
+  return createProfileImageVariants(original, {
+    x: cropX,
+    y: cropY,
+    width: cropSize,
+    height: cropSize,
+  });
 };
 
 const deleteUnregisteredProfileImages = async (thumbnailKey: string, detailKey: string) => {
@@ -149,7 +223,7 @@ const getMatchingImagePrefix = (storedPrefix: string | null | undefined, profile
 
 export const uploadProfileImageService = async (
   userId: number,
-  { objectKey: originalObjectKey, crop: { x, y, width, height } }: UploadProfileImageInput,
+  { objectKey: originalObjectKey, crop }: UploadProfileImageInput,
 ) => {
   const uploadPrefix = `uploads/${userId}/`;
   if (!originalObjectKey.startsWith(uploadPrefix)) {
@@ -182,22 +256,10 @@ export const uploadProfileImageService = async (
     throw new NotFoundError("Image upload not found");
   }
 
-  const { data, info } = await decodeOriginalProfileImage(bytes);
-  if (x + width > info.width || y + height > info.height) {
-    throw new BadRequestError("Crop is outside the image bounds", "INVALID_IMAGE_REQUEST");
-  }
-
-  const original = sharp(data, {
-    raw: { width: info.width, height: info.height, channels: info.channels },
-  });
-  const [thumbnail, detail] = await Promise.all([
-    original.clone().extract({ left: x, top: y, width, height }).resize(128, 128).webp().toBuffer(),
-    original
-      .clone()
-      .resize(2048, 2048, { fit: "inside", withoutEnlargement: true })
-      .webp()
-      .toBuffer(),
-  ]);
+  const { thumbnail, detail } = await createProfileImageVariants(
+    await decodeOriginalProfileImage(bytes),
+    crop,
+  );
 
   const imagePrefix = `${profilePrefix}/${randomUUID()}`;
   const thumbnailKey = `${imagePrefix}/thumbnail.webp`;

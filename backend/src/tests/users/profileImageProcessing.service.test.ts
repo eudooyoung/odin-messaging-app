@@ -1,21 +1,7 @@
-import { createCloudfrontSignedUrl } from "@/lib/cloudfront";
-import { getObject, putObject } from "@/lib/s3";
-import {
-  findUserProfileImageState,
-  updateUserProfileImage,
-} from "@/repositories/user.repository.js";
-import { uploadProfileImageService } from "@/services/user.service.js";
-import { sdkStreamMixin } from "@smithy/util-stream";
-import { Readable } from "node:stream";
+import { processProfileImage } from "@/services/user.service.js";
+import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@/lib/cloudfront", () => ({ createCloudfrontSignedUrl: vi.fn() }));
-vi.mock("@/lib/s3", () => ({ getObject: vi.fn(), putObject: vi.fn(), deleteObject: vi.fn() }));
-vi.mock("@/repositories/user.repository.js", () => ({
-  findUserProfileImageState: vi.fn(),
-  updateUserProfileImage: vi.fn(),
-}));
+import { describe, expect, it } from "vitest";
 
 const palette = {
   red: { r: 224, g: 32, b: 32 },
@@ -57,38 +43,61 @@ const expectPixelColors = async (
   }
 };
 
-describe("profile image processing", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(findUserProfileImageState).mockResolvedValue({
-      profileImageKey: null,
-      profileImageVersion: 0,
-    });
-    vi.mocked(updateUserProfileImage).mockResolvedValue({ count: 1 });
-    vi.mocked(createCloudfrontSignedUrl).mockResolvedValue("https://cdn.example.test/image");
-  });
+const uint32 = (value: number) => {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32BE(value);
+  return bytes;
+};
 
-  const processImage = async (input: Buffer, crop = { x: 0, y: 0, width: 128, height: 128 }) => {
-    const body = sdkStreamMixin(Readable.from(input));
-    expect.assert(body instanceof Readable);
-    vi.mocked(getObject).mockResolvedValue(body);
+const pngChunk = (type: string, data = Buffer.alloc(0)) => {
+  const payload = Buffer.concat([Buffer.from(type), data]);
+  return Buffer.concat([uint32(data.length), payload, uint32(crc32(payload))]);
+};
 
-    await uploadProfileImageService(1, {
-      objectKey: "uploads/1/a90e4338-f3c1-440a-aed8-41d17505cece",
-      crop,
-    });
-
-    const outputs = vi.mocked(putObject).mock.calls;
-    const thumbnail = outputs.find(([key]) => key.endsWith("/thumbnail.webp"))?.[1];
-    const detail = outputs.find(([key]) => key.endsWith("/detail.webp"))?.[1];
-    expect.assert(thumbnail && detail);
-    return { thumbnail, detail };
+const createApng = (frameCount: 1 | 2, defaultIsFrame = true) => {
+  const frameControl = (sequence: number) => {
+    const control = Buffer.alloc(26);
+    control.writeUInt32BE(sequence);
+    control.writeUInt32BE(2, 4);
+    control.writeUInt32BE(1, 8);
+    control.writeUInt16BE(1, 20);
+    control.writeUInt16BE(10, 22);
+    return pngChunk("fcTL", control);
   };
+  const header = Buffer.concat([uint32(2), uint32(1), Buffer.from([8, 2, 0, 0, 0])]);
+  const chunks = [
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    pngChunk("IHDR", header),
+    pngChunk("acTL", Buffer.concat([uint32(frameCount), uint32(0)])),
+  ];
+  if (defaultIsFrame) chunks.push(frameControl(0));
+  chunks.push(pngChunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255, 0, 0]))));
+  if (frameCount === 2 || !defaultIsFrame) {
+    const sequence = defaultIsFrame ? 1 : 0;
+    chunks.push(frameControl(sequence));
+    if (frameCount === 2) chunks.push(pngChunk("tEXt", Buffer.from("Note\0second frame")));
+    const pixels = deflateSync(Buffer.from([0, 0, 0, 255, 0, 0, 255]));
+    chunks.push(pngChunk("fdAT", Buffer.concat([uint32(sequence + 1), pixels])));
+  }
+  return Buffer.concat([...chunks, pngChunk("IEND")]);
+};
 
+const createSolidImage = (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: "#fff" } });
+
+const processImage = (image: Buffer, crop = { x: 0, y: 0, size: 128 }) =>
+  processProfileImage({ image, cropX: crop.x, cropY: crop.y, cropSize: crop.size });
+
+describe("profile image processing", () => {
   it("uses both user-specified crop offsets before resizing the thumbnail", async () => {
     const input = await createQuadrantImage().png().toBuffer();
-    const { thumbnail } = await processImage(input, { x: 116, y: 25, width: 192, height: 192 });
+    const { thumbnail } = await processImage(input, { x: 116, y: 25, size: 192 });
 
+    expect(await sharp(thumbnail).metadata()).toMatchObject({
+      format: "webp",
+      width: 128,
+      height: 128,
+    });
     await expectPixelColors(thumbnail, [
       { x: 43, y: 61, color: palette.red },
       { x: 58, y: 61, color: palette.green },
@@ -117,8 +126,7 @@ describe("profile image processing", () => {
     const { thumbnail, detail } = await processImage(input, {
       x: 128,
       y: 224,
-      width: 128,
-      height: 128,
+      size: 128,
     });
 
     expect(await sharp(detail).metadata()).toMatchObject({ width: 256, height: 384 });
@@ -129,6 +137,19 @@ describe("profile image processing", () => {
       { x: 192, y: 288, color: palette.green },
     ]);
     await expectPixelColors(thumbnail, [{ x: 64, y: 64, color: palette.green }]);
+  });
+
+  it("applies EXIF reflection before cropping and keeps the small detail at its original size", async () => {
+    const input = await createQuadrantImage().withMetadata({ orientation: 2 }).jpeg().toBuffer();
+    const { thumbnail, detail } = await processImage(input);
+
+    expect(await sharp(detail).metadata()).toMatchObject({
+      format: "webp",
+      width: 384,
+      height: 256,
+    });
+    await expectPixelColors(thumbnail, [{ x: 64, y: 64, color: palette.green }]);
+    await expectPixelColors(detail, [{ x: 64, y: 64, color: palette.green }]);
   });
 
   it("removes source EXIF, XMP and ICC metadata from both outputs", async () => {
@@ -155,5 +176,59 @@ describe("profile image processing", () => {
       expect(metadata.xmp).toBeUndefined();
       expect(metadata.icc).toBeUndefined();
     }
+  });
+
+  it.each([true, false])(
+    "accepts single-frame APNG (default image is frame: %s)",
+    async (defaultIsFrame) => {
+      const { detail } = await processImage(createApng(1, defaultIsFrame), { x: 1, y: 0, size: 1 });
+      expect(await sharp(detail).metadata()).toMatchObject({ format: "webp", width: 2, height: 1 });
+    },
+  );
+
+  it("accepts a PNG at the 25 million pixel boundary", async () => {
+    const input = await createSolidImage(5000, 5000).png().toBuffer();
+    const { detail } = await processImage(input);
+    expect(await sharp(detail).metadata()).toMatchObject({ width: 2048, height: 2048 });
+  });
+
+  it.each([
+    ["empty input", () => Buffer.alloc(0)],
+    ["an unsupported GIF", () => createSolidImage(256, 256).gif().toBuffer()],
+    [
+      "a truncated JPEG",
+      async () => (await createQuadrantImage().jpeg().toBuffer()).subarray(0, -100),
+    ],
+    ["a PNG above 25 million pixels", () => createSolidImage(5001, 5000).png().toBuffer()],
+    [
+      "a multi-frame APNG with an ancillary chunk between frame control and data",
+      () => createApng(2),
+    ],
+    [
+      "animated WebP",
+      () =>
+        sharp(Buffer.from([255, 0, 0, 0, 0, 255]), {
+          raw: { width: 1, height: 2, channels: 3, pageHeight: 1 },
+        })
+          .webp({ delay: [100, 100] })
+          .toBuffer(),
+    ],
+  ] as const)("rejects %s with 400", async (_label, makeImage) => {
+    const input = await makeImage();
+    await expect(processImage(input, { x: 0, y: 0, size: 1 })).rejects.toMatchObject({
+      statusCode: 400,
+      code: "INVALID_IMAGE_REQUEST",
+    });
+  });
+
+  it.each([
+    { x: 129, y: 0, size: 128 },
+    { x: 0, y: 257, size: 128 },
+  ])("rejects a crop outside the oriented image at ($x, $y)", async (crop) => {
+    const input = await createQuadrantImage().withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    await expect(processImage(input, crop)).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Crop is outside the image bounds",
+    });
   });
 });

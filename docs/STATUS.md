@@ -2,16 +2,15 @@
 
 ## 현재 단계와 다음 시작점
 
-- S1 백엔드 워크플로우 1~4단계를 완료했다. `PUT /users/me/profile-image`의 multipart 경로는 JWT 인증 후 파일과 크롭 좌표를 파싱·검증하고, 원본 `Buffer`와 정수 좌표를 컨트롤러에 전달한다. 다음 작업은 이미지 내용 검증 및 가공이다. [작업 단계](PLAN.S3.md#작업-단계) · [API 계약](SPEC.S3.md#api-계약)
-- 유효한 multipart 요청은 후속 등록 처리 연결 전까지 `501 Not Implemented`를 반환한다. 현재 프론트엔드는 기존 URL 발급 → S3 원본 직접 PUT → JSON 등록 경로를 사용한다. [라우트](../backend/src/routes/user.routes.ts:24) · [시각적 명세](../design/profile.fig)
+- S1 백엔드 워크플로우 1~5단계를 완료했다. `PUT /users/me/profile-image`의 multipart 경로는 JWT 인증 후 입력을 파싱·검증하고 썸네일·상세 WebP를 메모리에 생성한다. 다음 작업은 S3 저장, DB 갱신 및 실패 복구다. [작업 단계](PLAN.S3.md#작업-단계) · [API 계약](SPEC.S3.md#api-계약)
+- 유효한 multipart 요청은 이미지 가공을 마친 뒤 `501 Not Implemented`를 반환한다. 현재 프론트엔드는 기존 URL 발급 → S3 원본 직접 PUT → JSON 등록 경로를 사용한다. [라우트](../backend/src/routes/user.routes.ts:24) · [시각적 명세](../design/profile.fig)
 - OpenPencil과 Playwright의 정식 도입 여부는 전체 등록 흐름의 브라우저 검증 및 독립 audit 이후 평가한다.
 
 ## Latest verification
 
-- 2026-12-14 multipart HTTP 테스트는 RED에서 5개 실패, GREEN에서 30개 통과를 확인했다. 인증 우선 순서(`401`), 형식·누락·중복·좌표 검증(`400`), 정확히 5 MiB 허용과 1바이트 초과(`413`), 내부 오류의 공통 응답(`500`), 검증된 입력의 전달을 확인했다. 이미지 내용·크롭 범위 검증과 multipart 등록 성공(`201`/`200`), 실제 AWS·브라우저 통합은 후속 단계에서 검증한다.
-- 백엔드 전체 테스트 301개, 빌드, TypeScript 타입 검사, ESLint, 변경 코드 Prettier 검사가 통과했다. 회귀 검증에는 기존 migration을 적용한 별도 로컬 PostgreSQL과 모의 AWS 응답을 사용했다.
+- 2026-12-14 이미지 가공·multipart 테스트는 RED에서 19개 실패, GREEN에서 49개 통과를 확인했다. 실제 형식, 손상된 입력, 2,500만 픽셀 경계, EXIF 회전·반전 및 보정된 크롭 범위, WebP 크기·비율·메타데이터 제거를 검증했다. 다중 프레임 APNG·애니메이션 WebP는 거부하고 단일 프레임 APNG는 허용한다. APNG는 `acTL`의 프레임 수로 `is-animated` 3.0.22의 판별을 보완한다.
+- 백엔드 전체 테스트 315개, 빌드, TypeScript 타입 검사, ESLint, 변경 코드 Prettier 검사가 통과했다. 회귀 검증에는 별도 로컬 PostgreSQL과 모의 AWS 응답을 사용했다. multipart의 등록 성공(`201`/`200`)과 실제 AWS·브라우저 통합은 후속 단계에서 검증한다.
 - S0의 프론트엔드 336개 테스트와 빌드가 통과했다. Vite의 기존 500 kB 청크 크기 경고가 남아 있다. 이번 백엔드 작업에서 프론트 검증은 재실행하지 않았다.
-- `is-animated` 3.0.22는 Node.js 20 이상을 지원하는 ESM 패키지로 타입을 내장한다. Node `Buffer`와 `Blob.arrayBuffer()`에서 얻은 `ArrayBuffer`로 정적 PNG·WebP, 2프레임 APNG·애니메이션 WebP 판별을 확인했다. 기본 이미지가 유일한 프레임인 APNG는 두 입력 모두 `false`를 반환했다. S1에서 APNG 제한을 검증할 때 이 사례를 포함한다. [PNG 명세](https://www.w3.org/TR/png-3/#acTL-chunk)
 
 ## 이월 사항
 

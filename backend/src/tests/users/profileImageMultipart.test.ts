@@ -2,6 +2,7 @@ import { createApp } from "@/app.js";
 import { env } from "@/config/env.config.js";
 import { registerProfileImageController } from "@/controllers/user.controller.js";
 import { createAccessTokenCookie } from "@/tests/helpers/createAccessTokenCookie.js";
+import sharp from "sharp";
 import request, { type Test } from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,10 +63,32 @@ describe("PUT /users/me/profile-image multipart request", () => {
     expect(req.body).toMatchObject({ cropX: 0, cropY: 17, cropSize: 1 });
   });
 
-  it("reports that multipart registration is not yet implemented after validation", async () => {
-    await attachImage(addCrop(put())).expect(501, {
+  it("reports that multipart registration is not yet implemented after processing a PNG", async () => {
+    const png = await sharp({ create: { width: 24, height: 24, channels: 3, background: "red" } })
+      .png()
+      .toBuffer();
+
+    await attachImage(addCrop(put()), png).expect(501, {
       error: { message: "Multipart profile image registration is not implemented" },
     });
+  });
+
+  it("rejects a non-image payload after multipart validation", async () => {
+    await attachImage(addCrop(put())).expect(400, {
+      error: { message: "Invalid profile image", code: "INVALID_IMAGE_REQUEST" },
+    });
+  });
+
+  it("rejects an unsupported image even if it is labeled JPEG", async () => {
+    const gif = await sharp({ create: { width: 24, height: 24, channels: 3, background: "red" } })
+      .gif()
+      .toBuffer();
+
+    await addCrop(put())
+      .attach("image", gif, { filename: "photo.jpg", contentType: "image/jpeg" })
+      .expect(400, {
+        error: { message: "Unsupported image format", code: "INVALID_IMAGE_REQUEST" },
+      });
   });
 
   it("returns the common 500 response when the controller throws unexpectedly", async () => {
