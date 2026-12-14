@@ -121,13 +121,21 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
       if (error instanceof ProfileImageRegistrationError && error.status === 401) {
         closeEditor();
         void queryClient.invalidateQueries({ queryKey: authMeQueryOptions.queryKey, exact: true });
-      } else if (error instanceof UploadTimeoutError && error.duringRefresh) {
-        closeEditor();
-        setError(timeoutMessage);
-      } else {
-        setRegistrationError(
-          error instanceof UploadTimeoutError ? timeoutMessage : "Photo couldn’t be uploaded.",
+      } else if (error instanceof UploadTimeoutError) {
+        setRegistrationError(timeoutMessage);
+        // The shared refresh can settle after this registration has timed out.
+        void error.refresh?.then(
+          (response) => {
+            if (response.status !== 401 || !belongsToCurrentSession(queryClient, userId)) return;
+            void queryClient.invalidateQueries(
+              { queryKey: authMeQueryOptions.queryKey, exact: true },
+              { cancelRefetch: false },
+            );
+          },
+          () => {},
         );
+      } else {
+        setRegistrationError("Photo couldn’t be uploaded.");
       }
     } finally {
       if (activeRegistration.current === controller) {

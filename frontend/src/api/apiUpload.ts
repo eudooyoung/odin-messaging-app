@@ -5,11 +5,11 @@ export type UploadEvent =
   | { type: "progress"; loaded: number; total: number; lengthComputable: boolean };
 
 export class UploadTimeoutError extends DOMException {
-  readonly duringRefresh: boolean;
+  readonly refresh?: Promise<Response>;
 
-  constructor(duringRefresh: boolean) {
+  constructor(refresh?: Promise<Response>) {
     super("The upload timed out", "TimeoutError");
-    this.duringRefresh = duringRefresh;
+    this.refresh = refresh;
   }
 }
 
@@ -64,29 +64,27 @@ export async function apiUpload(path: string, options: UploadOptions) {
     ? AbortSignal.any([options.signal, deadlineController.signal])
     : deadlineController.signal;
   const deadline = performance.now() + options.timeoutMs;
-  let refreshing = false;
-  const expire = () => deadlineController.abort(new UploadTimeoutError(refreshing));
+  let refresh: Promise<Response> | undefined;
+  const expire = () => deadlineController.abort(new UploadTimeoutError(refresh));
   const timer = setTimeout(expire, options.timeoutMs);
 
   const checkDeadline = () => {
     // A queued response can run before the timeout callback when browser timers are delayed.
     if (performance.now() >= deadline) expire();
-    signal.throwIfAborted();
   };
 
   try {
     return await withAuthRecovery(
       path,
       () => {
-        checkDeadline();
-        refreshing = false;
+        refresh = undefined;
         return sendUpload(`${API_URL}${path}`, { ...options, signal });
       },
       {
         signal,
-        onRefresh: () => {
-          checkDeadline();
-          refreshing = true;
+        checkDeadline,
+        onRefresh: (sharedRefresh) => {
+          refresh = sharedRefresh;
           options.onUploadEvent?.({ type: "refresh" });
         },
       },
@@ -94,5 +92,6 @@ export async function apiUpload(path: string, options: UploadOptions) {
   } finally {
     clearTimeout(timer);
     checkDeadline();
+    signal.throwIfAborted();
   }
 }

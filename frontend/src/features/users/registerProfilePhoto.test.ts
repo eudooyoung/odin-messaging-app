@@ -235,33 +235,38 @@ describe("registerProfilePhoto", () => {
 
     await vi.advanceTimersByTimeAsync(1);
     expect(abort.mock.contexts).toEqual([uploads[1].xhr]);
-    await expect(outcome).resolves.toMatchObject({ name: "TimeoutError", duringRefresh: false });
+    await expect(outcome).resolves.toMatchObject({ name: "TimeoutError", refresh: undefined });
     expect(uploads).toHaveLength(2);
   });
 
-  it("rejects at the deadline during refresh and does not send a delayed retry", async () => {
-    vi.useFakeTimers();
-    const refresh = createDeferred<Response>();
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockReturnValue(refresh.promise);
-    const uploads = captureUploads();
-    const registration = registerProfilePhoto(registrationInput());
-    const outcome = vi.fn();
-    void registration.catch(outcome);
+  it.each([204, 401])(
+    "times out during refresh without replaying after status %s",
+    async (status) => {
+      vi.useFakeTimers();
+      const refresh = createDeferred<Response>();
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockReturnValue(refresh.promise);
+      const uploads = captureUploads();
+      const registration = registerProfilePhoto(registrationInput());
+      const outcome = vi.fn();
+      void registration.catch(outcome);
 
-    await vi.advanceTimersByTimeAsync(30_000);
-    respond(uploads[0].xhr, 401);
-    await vi.advanceTimersByTimeAsync(29_999);
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(outcome).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      respond(uploads[0].xhr, 401);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(outcome).not.toHaveBeenCalled();
 
-    await vi.advanceTimersByTimeAsync(1);
-    expect(outcome).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "TimeoutError", duringRefresh: true }),
-    );
-    refresh.resolve(new Response(null, { status: 204 }));
-    await vi.advanceTimersByTimeAsync(1);
-    expect(uploads).toHaveLength(1);
-  });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcome).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "TimeoutError", refresh: expect.any(Promise) }),
+      );
+      const error = outcome.mock.lastCall?.[0];
+      refresh.resolve(new Response(null, { status }));
+      await expect(error.refresh).resolves.toMatchObject({ status });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(uploads).toHaveLength(1);
+    },
+  );
 
   it.each(["success", "network failure"] as const)(
     "times out when a late refresh %s arrives before the timeout callback runs",
@@ -287,7 +292,7 @@ describe("registerProfilePhoto", () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(outcome).toHaveBeenCalledWith(
-        expect.objectContaining({ name: "TimeoutError", duringRefresh: true }),
+        expect.objectContaining({ name: "TimeoutError", refresh: expect.any(Promise) }),
       );
       expect(uploads).toHaveLength(1);
     },

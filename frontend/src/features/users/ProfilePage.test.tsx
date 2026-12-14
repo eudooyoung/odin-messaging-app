@@ -348,12 +348,12 @@ describe("ProfilePage", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    async function openCrop() {
+    async function openCrop(observer?: ReactNode) {
       const bitmap = { width: 260, height: 400, close: vi.fn() };
       vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(bitmap));
       const user = userEvent.setup();
       const file = pngFile("portrait.png");
-      const { container } = renderProfilePage(queryClient);
+      const { container } = renderProfilePage(queryClient, observer);
       await screen.findByRole("button", { name: "Add profile photo" });
       await user.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, file);
       const dialog = await screen.findByRole("dialog", { name: "Crop profile photo" });
@@ -397,15 +397,19 @@ describe("ProfilePage", () => {
       expect(dialog).not.toBeInTheDocument();
     });
 
-    it.each(["server failure", "timeout"] as const)(
+    it.each(["server failure", "timeout", "timeout during refresh"] as const)(
       "keeps the selected photo and crop after %s and sends a fresh request on Retry upload",
       async (failure) => {
         mockRegistration();
         const register = vi.mocked(registerProfilePhoto);
         const error =
-          failure === "timeout"
-            ? new uploadApi.UploadTimeoutError(false)
-            : new ProfileImageRegistrationError(503);
+          failure === "server failure"
+            ? new ProfileImageRegistrationError(503)
+            : new uploadApi.UploadTimeoutError(
+                failure === "timeout during refresh"
+                  ? Promise.resolve(new Response(null, { status: 204 }))
+                  : undefined,
+              );
         register.mockRejectedValueOnce(error);
         const { user, file, bitmap, dialog } = await openCrop();
         const zoom = screen.getByRole("slider", { name: "Zoom" });
@@ -414,7 +418,7 @@ describe("ProfilePage", () => {
 
         const alert = await screen.findByRole("alert");
         expect(alert).toHaveTextContent(
-          failure === "timeout" ? "Photo upload timed out." : "Photo couldn’t be uploaded.",
+          failure === "server failure" ? "Photo couldn’t be uploaded." : "Photo upload timed out.",
         );
         expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
         expect(zoom).toBeEnabled();
@@ -432,25 +436,65 @@ describe("ProfilePage", () => {
       },
     );
 
-    it.each(["final 401", "timeout during refresh"] as const)(
-      "closes the modal and discards the selection after %s",
-      async (failure) => {
+    it("closes the modal and discards the selection after a final 401", async () => {
+      mockRegistration();
+      vi.mocked(registerProfilePhoto).mockRejectedValueOnce(new ProfileImageRegistrationError(401));
+      const { user, bitmap, dialog } = await openCrop();
+      await user.click(screen.getByRole("button", { name: "Save photo" }));
+
+      expect(dialog).not.toBeInTheDocument();
+      expect(bitmap.close).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("button", { name: "Retry upload" })).not.toBeInTheDocument();
+    });
+
+    it.each([200, 401])(
+      "checks the session after a late refresh 401 and respects the auth query status %s",
+      async (status) => {
+        const refresh = createDeferred<Response>();
+        const session = createDeferred<Response>();
         mockRegistration();
-        const error =
-          failure === "final 401"
-            ? new ProfileImageRegistrationError(401)
-            : new uploadApi.UploadTimeoutError(true);
-        vi.mocked(registerProfilePhoto).mockRejectedValueOnce(error);
-        const { user, bitmap, dialog } = await openCrop();
+        vi.mocked(apiFetch).mockImplementation(async (path) =>
+          path === "/auth/me" ? session.promise : profileResponse(baseProfile),
+        );
+        vi.mocked(registerProfilePhoto).mockRejectedValueOnce(
+          new uploadApi.UploadTimeoutError(refresh.promise),
+        );
+        function AuthObserver() {
+          useQuery({ ...authMeQueryOptions, staleTime: Infinity });
+          return null;
+        }
+        const { user, bitmap, dialog } = await openCrop(<AuthObserver />);
         await user.click(screen.getByRole("button", { name: "Save photo" }));
 
-        expect(dialog).not.toBeInTheDocument();
-        expect(bitmap.close).toHaveBeenCalledOnce();
-        expect(screen.queryByRole("button", { name: "Retry upload" })).not.toBeInTheDocument();
-        expect(vi.mocked(registerProfilePhoto)).toHaveBeenCalledOnce();
-        if (failure === "timeout during refresh") {
-          expect(await screen.findByRole("alert")).toHaveTextContent("Photo upload timed out.");
+        expect(await screen.findByRole("alert")).toHaveTextContent("Photo upload timed out.");
+        expect(dialog).toBeVisible();
+        expect(bitmap.close).not.toHaveBeenCalled();
+        expect(apiFetch).not.toHaveBeenCalledWith("/auth/me", expect.anything());
+
+        await act(async () => refresh.resolve(new Response(null, { status: 401 })));
+        expect(apiFetch).toHaveBeenCalledWith("/auth/me", expect.anything());
+        expect(dialog).toBeVisible();
+
+        await act(async () => {
+          session.resolve(
+            status === 401 ? new Response(null, { status }) : jsonResponse(currentUser),
+          );
+        });
+        await waitFor(() => {
+          expect(queryClient.getQueryData(authMeQueryOptions.queryKey)).toEqual(
+            status === 401 ? null : currentUser,
+          );
+        });
+
+        if (status === 401) {
+          expect(dialog).not.toBeInTheDocument();
+          expect(bitmap.close).toHaveBeenCalledOnce();
+        } else {
+          expect(dialog).toBeVisible();
+          expect(bitmap.close).not.toHaveBeenCalled();
+          expect(screen.getByRole("button", { name: "Retry upload" })).toBeEnabled();
         }
+        expect(registerProfilePhoto).toHaveBeenCalledOnce();
       },
     );
 

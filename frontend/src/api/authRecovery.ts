@@ -13,8 +13,7 @@ const refreshAccessToken = () => {
   return pendingRefresh;
 };
 
-function waitForRefresh(signal?: AbortSignal | null) {
-  const refresh = refreshAccessToken();
+function waitForRefresh(refresh: Promise<Response>, signal?: AbortSignal | null) {
   if (!signal) return refresh;
 
   return new Promise<Response>((resolve, reject) => {
@@ -28,28 +27,34 @@ function waitForRefresh(signal?: AbortSignal | null) {
 
 type Options = {
   signal?: AbortSignal | null;
-  onRefresh?: () => void;
+  checkDeadline?: () => void;
+  onRefresh?: (refresh: Promise<Response>) => void;
 };
 
 export async function withAuthRecovery<T extends { status: number }>(
   path: string,
   send: () => Promise<T>,
-  { signal, onRefresh }: Options,
+  { signal, checkDeadline, onRefresh }: Options,
 ): Promise<T | Response> {
-  signal?.throwIfAborted();
+  const ensureActive = () => {
+    checkDeadline?.();
+    signal?.throwIfAborted();
+  };
+
+  ensureActive();
   const response = await send();
-  signal?.throwIfAborted();
+  ensureActive();
 
   if (response.status !== 401 || path === REFRESH_PATH) return response;
 
-  onRefresh?.();
-  signal?.throwIfAborted();
-  const refresh = await waitForRefresh(signal);
-  signal?.throwIfAborted();
+  const sharedRefresh = refreshAccessToken();
+  onRefresh?.(sharedRefresh);
+  const refresh = await waitForRefresh(sharedRefresh, signal);
+  ensureActive();
 
   if (!refresh.ok) return refresh.status === 401 ? response : refresh;
 
   const retried = await send();
-  signal?.throwIfAborted();
+  ensureActive();
   return retried;
 }
