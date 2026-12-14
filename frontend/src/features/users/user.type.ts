@@ -17,6 +17,7 @@ export type UserProfile = {
   displayName: string;
   bio: string | null;
   profileImage: string | null;
+  thumbnailUrl?: string;
 };
 
 export type UpdateUserProfileInput = {

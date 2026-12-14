@@ -209,37 +209,82 @@ describe("ProfilePage", () => {
       expect(updateUserProfile).not.toHaveBeenCalled();
     });
 
-    it("uploads an accepted photo and shows the registered thumbnail independently of the profile form", async () => {
+    it("writes the registered thumbnail into the profile cache and falls back on a load error", async () => {
       mockRegistration();
-      vi.stubGlobal(
-        "createImageBitmap",
-        vi.fn().mockResolvedValue({
-          width: 128,
-          height: 200,
-          close: vi.fn(),
-        }),
-      );
-      const user = userEvent.setup({ applyAccept: false });
-      const { container } = renderProfilePage(queryClient);
-      await screen.findByRole("button", { name: "Add profile photo" });
-      const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const { user, dialog } = await openCrop();
 
-      await user.upload(picker, new File(["gif"], "profile.gif", { type: "image/gif" }));
-      await screen.findByRole("alert");
-      await user.upload(picker, pngFile("portrait.png"));
-
-      const dialog = await screen.findByRole("dialog", { name: "Crop profile photo" });
-      expect(dialog).toBeVisible();
-      expect(screen.getByRole("slider", { name: "Zoom" })).toHaveValue("0");
       await user.click(screen.getByRole("button", { name: "Save photo" }));
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(await screen.findByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
-      fireEvent.error(screen.getByAltText("Profile photo"));
+
+      expect(dialog).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual({ ...baseProfile, thumbnailUrl });
+      expect(queryClient.getQueryData(authMeQueryOptions.queryKey)).toEqual(currentUser);
+      expect(apiFetch).toHaveBeenCalledOnce();
+      const thumbnail = await screen.findByAltText("Profile photo");
+      expect(thumbnail).toHaveAttribute("src", thumbnailUrl);
+
+      fireEvent.error(thumbnail);
       expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Change profile photo" })).toBeVisible();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual({ ...baseProfile, thumbnailUrl });
       expect(updateUserProfile).not.toHaveBeenCalled();
+
+      const nextUrl = "https://cdn.example.test/replacement.webp";
+      act(() => {
+        queryClient.setQueryData(profileQueryKey, { ...baseProfile, thumbnailUrl: nextUrl });
+      });
+      expect(await screen.findByAltText("Profile photo")).toHaveAttribute("src", nextUrl);
     });
+
+    it("keeps the registered thumbnail across a profile refetch and editor remount", async () => {
+      mockRegistration();
+      const { user, unmount } = await openCrop();
+      await user.click(screen.getByRole("button", { name: "Save photo" }));
+      expect(await screen.findByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+
+      unmount();
+      const refreshedProfile = { ...baseProfile, bio: "New bio from the server" };
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse(refreshedProfile));
+      renderProfilePage(queryClient);
+
+      await waitFor(() =>
+        expect(screen.getByRole("textbox", { name: "Bio" })).toHaveValue(refreshedProfile.bio),
+      );
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual({
+        ...refreshedProfile,
+        thumbnailUrl,
+      });
+      expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+      expect(registerProfilePhoto).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the registered thumbnail when saving text under a new profile handle", async () => {
+      mockRegistration();
+      const { user } = await openCrop();
+      await user.click(screen.getByRole("button", { name: "Save photo" }));
+      expect(await screen.findByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+
+      const updatedProfile = { ...baseProfile, handle: "new_handle", displayName: "New name" };
+      vi.mocked(updateUserProfile).mockResolvedValue({
+        ...updatedProfile,
+        username: currentUser.username,
+      });
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse(updatedProfile));
+      const handle = screen.getByRole("textbox", { name: "Profile ID" });
+      await user.clear(handle);
+      await user.type(handle, updatedProfile.handle);
+      await submitProfileChanges(user, { displayName: updatedProfile.displayName });
+
+      expect(await screen.findByText("Profile updated")).toBeVisible();
+      expect(
+        queryClient.getQueryData(userProfileQueryOptions(updatedProfile.handle).queryKey),
+      ).toEqual({
+        ...updatedProfile,
+        thumbnailUrl,
+      });
+      expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+    });
+
     it("keeps the newest photo when an older selection finishes validating later", async () => {
       const bitmap = { width: 128, height: 200, close: vi.fn() };
       const firstDecode = createDeferred<typeof bitmap>();
@@ -311,6 +356,9 @@ describe("ProfilePage", () => {
           registration.resolve({ thumbnailUrl });
         });
 
+        expect(
+          queryClient.getQueryData<UserProfile>(profileQueryKey)?.thumbnailUrl,
+        ).toBeUndefined();
         expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       },
@@ -353,11 +401,11 @@ describe("ProfilePage", () => {
       vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(bitmap));
       const user = userEvent.setup();
       const file = pngFile("portrait.png");
-      const { container } = renderProfilePage(queryClient, observer);
+      const { container, unmount } = renderProfilePage(queryClient, observer);
       await screen.findByRole("button", { name: "Add profile photo" });
       await user.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, file);
       const dialog = await screen.findByRole("dialog", { name: "Crop profile photo" });
-      return { user, file, bitmap, dialog };
+      return { user, file, bitmap, dialog, unmount };
     }
 
     it("keeps the modal locked and displays upload progress until the response", async () => {

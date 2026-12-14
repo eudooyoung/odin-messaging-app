@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, replaceEqualDeep } from "@tanstack/react-query";
 import { apiFetch } from "@/api/apiFetch.ts";
 import { UserFacingError } from "@/api/UserFacingError.ts";
 import type { UserProfile } from "./user.type.ts";
@@ -14,6 +14,19 @@ export class UserProfileNotFoundError extends UserFacingError {
 export const userProfileQueryOptions = (handle: string) =>
   queryOptions({
     queryKey: ["users", "profile", handle] as const,
+    structuralSharing: (previousData, nextData) => {
+      const previous = previousData as UserProfile | undefined;
+      const next = nextData as UserProfile;
+      // Profile reads still return the legacy image while registration supplies the thumbnail.
+      if (
+        previous?.id === next.id &&
+        previous.thumbnailUrl &&
+        !Object.hasOwn(next, "thumbnailUrl")
+      ) {
+        return replaceEqualDeep(previous, { ...next, thumbnailUrl: previous.thumbnailUrl });
+      }
+      return replaceEqualDeep(previous, next);
+    },
     retry: (failureCount, error) =>
       !(error instanceof UserProfileNotFoundError) && failureCount < 3,
     queryFn: async ({ signal }): Promise<UserProfile> => {

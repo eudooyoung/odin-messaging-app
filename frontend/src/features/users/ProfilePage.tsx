@@ -60,12 +60,16 @@ const syncUpdatedProfileToCache = async (
     return;
   }
 
+  const previousProfile = queryClient.getQueryData(previousProfileQueryKey);
+  const thumbnailUrl =
+    previousProfile?.id === currentUser.id ? previousProfile.thumbnailUrl : undefined;
   const publicProfile: UserProfile = {
     id: currentUser.id,
     handle: updatedProfile.handle,
     displayName: updatedProfile.displayName,
     bio: updatedProfile.bio,
     profileImage: updatedProfile.profileImage,
+    ...(thumbnailUrl && { thumbnailUrl }),
   };
   queryClient.setQueryData(updatedProfileQueryKey, publicProfile);
   queryClient.setQueryData<AuthUser>(authMeQueryOptions.queryKey, {
@@ -174,7 +178,11 @@ export function ProfilePage() {
             onSubmit={handleSubmit((input) => updateProfileMutation.mutate(input))}
           >
             {currentUser && currentUser.id === profile?.id && (
-              <ProfilePhotoPicker key={currentUser.id} userId={currentUser.id} />
+              <ProfilePhotoPicker
+                key={currentUser.id}
+                userId={currentUser.id}
+                thumbnailUrl={profile.thumbnailUrl}
+              />
             )}
 
             <div className={fieldWrapperClassName}>

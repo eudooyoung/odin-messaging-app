@@ -7,18 +7,55 @@ import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
 import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
 import { ProfileImageRegistrationError, registerProfilePhoto } from "./registerProfilePhoto.ts";
+import { userProfileQueryOptions } from "./userProfileQuery.ts";
 import { profilePhotoAccept, validateProfilePhoto } from "./validateProfilePhoto.ts";
 
 type PhotoEditor = { file: File; image: ProfilePhotoImage };
 
 const timeoutMessage = "Photo upload timed out.";
 
-function belongsToCurrentSession(queryClient: QueryClient, userId: number) {
+function getCurrentSessionUser(queryClient: QueryClient, userId: number) {
   const auth = queryClient.getQueryState<AuthUser | null>(authMeQueryOptions.queryKey);
-  return auth?.status === "success" && auth.data?.id === userId;
+  return auth?.status === "success" && auth.data?.id === userId ? auth.data : undefined;
 }
 
-export function ProfilePhotoPicker({ userId }: { userId: number }) {
+function ProfilePhotoAvatar({ thumbnailUrl }: { thumbnailUrl?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (thumbnailUrl && !failed) {
+    return (
+      <img
+        className="absolute inset-0 size-full rounded-full object-cover"
+        src={thumbnailUrl}
+        alt="Profile photo"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-7.5"
+      viewBox="0 0 30 30"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <circle cx="15" cy="9" r="6" />
+      <path d="M4 27v-2a7 7 0 0 1 7-7h8a7 7 0 0 1 7 7v2" />
+    </svg>
+  );
+}
+
+export function ProfilePhotoPicker({
+  userId,
+  thumbnailUrl,
+}: {
+  userId: number;
+  thumbnailUrl?: string;
+}) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
   const bitmap = useRef<ImageBitmap | null>(null);
@@ -26,9 +63,6 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
   const feedbackId = useId();
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<PhotoEditor | null>(null);
-  const [registeredPhoto, setRegisteredPhoto] = useState<{ url: string; failed: boolean } | null>(
-    null,
-  );
   const [upload, setUpload] = useState<{ progress?: number } | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const activeRegistration = useRef<AbortController | null>(null);
@@ -44,11 +78,10 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
       const [scope, operation] = authMeQueryOptions.queryKey;
       if (event.query.queryKey[0] !== scope || event.query.queryKey[1] !== operation) return;
-      if (belongsToCurrentSession(queryClient, userId)) return;
+      if (getCurrentSessionUser(queryClient, userId)) return;
 
       discardSessionPhoto();
       setEditor(null);
-      setRegisteredPhoto(null);
       setError(null);
       setRegistrationError(null);
       setUpload(null);
@@ -68,8 +101,7 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
   const selectPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
     const file = input.files?.[0];
-    if (!file || activeRegistration.current || !belongsToCurrentSession(queryClient, userId))
-      return;
+    if (!file || activeRegistration.current || !getCurrentSessionUser(queryClient, userId)) return;
 
     input.value = "";
     const request = ++latestSelection.current;
@@ -91,7 +123,7 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
   };
 
   const savePhoto = async (crop: ProfilePhotoCrop) => {
-    if (!editor || activeRegistration.current || !belongsToCurrentSession(queryClient, userId)) {
+    if (!editor || activeRegistration.current || !getCurrentSessionUser(queryClient, userId)) {
       return;
     }
     const controller = new AbortController();
@@ -99,7 +131,7 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
     setRegistrationError(null);
     setUpload({});
     try {
-      const image = await registerProfilePhoto({
+      const { thumbnailUrl } = await registerProfilePhoto({
         file: editor.file,
         crop,
         signal: controller.signal,
@@ -112,9 +144,13 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
           }
         },
       });
-      if (controller.signal.aborted || !belongsToCurrentSession(queryClient, userId)) return;
+      const currentUser = getCurrentSessionUser(queryClient, userId);
+      if (controller.signal.aborted || !currentUser) return;
 
-      setRegisteredPhoto({ url: image.thumbnailUrl, failed: false });
+      const { queryKey } = userProfileQueryOptions(currentUser.handle);
+      queryClient.setQueryData(queryKey, (profile) =>
+        profile?.id === userId ? { ...profile, thumbnailUrl } : undefined,
+      );
       closeEditor();
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -126,7 +162,7 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
         // The shared refresh can settle after this registration has timed out.
         void error.refresh?.then(
           (response) => {
-            if (response.status !== 401 || !belongsToCurrentSession(queryClient, userId)) return;
+            if (response.status !== 401 || !getCurrentSessionUser(queryClient, userId)) return;
             void queryClient.invalidateQueries(
               { queryKey: authMeQueryOptions.queryKey, exact: true },
               { cancelRefetch: false },
@@ -145,7 +181,7 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
     }
   };
 
-  const photoAction = registeredPhoto ? "Change profile photo" : "Add profile photo";
+  const photoAction = thumbnailUrl ? "Change profile photo" : "Add profile photo";
 
   return (
     <div className="flex flex-col items-center gap-2">
@@ -164,32 +200,7 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
         onClick={() => inputRef.current?.click()}
       >
         <span className="relative grid size-18 place-items-center rounded-full border border-primary-200 bg-[#dceee3] group-hover:bg-primary-100">
-          {registeredPhoto && !registeredPhoto.failed ? (
-            <img
-              className="absolute inset-0 size-full rounded-full object-cover"
-              src={registeredPhoto.url}
-              alt="Profile photo"
-              referrerPolicy="no-referrer"
-              onError={() =>
-                setRegisteredPhoto((current) =>
-                  current === registeredPhoto ? { ...current, failed: true } : current,
-                )
-              }
-            />
-          ) : (
-            <svg
-              aria-hidden="true"
-              className="size-7.5"
-              viewBox="0 0 30 30"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <circle cx="15" cy="9" r="6" />
-              <path d="M4 27v-2a7 7 0 0 1 7-7h8a7 7 0 0 1 7 7v2" />
-            </svg>
-          )}
+          <ProfilePhotoAvatar key={thumbnailUrl} thumbnailUrl={thumbnailUrl} />
           <span className="absolute -right-px -bottom-px grid size-6.5 place-items-center rounded-full border-2 border-primary-50 bg-primary-600 text-white">
             <svg
               aria-hidden="true"
