@@ -4,7 +4,10 @@ import { createCloudfrontSignedUrl } from "@/lib/cloudfront";
 import { prisma } from "@/lib/prisma";
 import * as userRepository from "@/repositories/user.repository";
 import "@/tests/integration.setup";
-import type { UploadProfileImageResponseBody } from "@/types/api.types";
+import type {
+  RegisterProfileImageResponseBody,
+  UploadProfileImageResponseBody,
+} from "@/types/api.types";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import {
   DeleteObjectCommand,
@@ -22,7 +25,7 @@ import { randomUUID } from "crypto";
 import { Client } from "pg";
 import sharp, { type Sharp } from "sharp";
 import { Readable } from "stream";
-import request from "supertest";
+import request, { type Response } from "supertest";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAccessTokenCookie } from "../helpers/createAccessTokenCookie";
 import { createTestUser } from "../helpers/createTestUser";
@@ -41,6 +44,23 @@ const createSignal = () => {
   });
   return { promise, resolve };
 };
+
+const waitForDatabaseLocks = (observer: Client, count: number) =>
+  expect
+    .poll(
+      async () => {
+        // The observer's transaction holds the row lock, so refresh its statistics snapshot.
+        await observer.query("SELECT pg_stat_clear_snapshot()");
+        const result = await observer.query<{ waiting: number }>(`
+          SELECT count(*)::int AS waiting
+          FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+        `);
+        return result.rows[0]?.waiting;
+      },
+      { timeout: 2_000 },
+    )
+    .toBe(count);
 
 const variantKeys = (prefix: string): [string, string] => [
   `${prefix}/detail.webp`,
@@ -114,15 +134,14 @@ describe("PUT /users/me/profile-image", () => {
       })
       .expect(200);
 
-    const { profileImageKey, profileImageVersion } = await prisma.user.findUniqueOrThrow({
+    const { imageKey } = await prisma.user.findUniqueOrThrow({
       where: { id: user.id },
-      select: { profileImageKey: true, profileImageVersion: true },
+      select: { imageKey: true },
     });
-    expect.assert(profileImageKey);
-    expect(profileImageKey).toMatch(new RegExp(`^profiles/${user.id}/${uuid}/[^/]+$`));
-    expect(profileImageVersion).toBe(1);
-    expect(body).toEqual(signedUrls(profileImageKey));
-    const [detailKey, thumbnailKey] = variantKeys(profileImageKey);
+    expect.assert(imageKey);
+    expect(imageKey).toMatch(new RegExp(`^profiles/${user.id}/${uuid}/[^/]+$`));
+    expect(body).toEqual(signedUrls(imageKey));
+    const [detailKey, thumbnailKey] = variantKeys(imageKey);
     // s3 calls
     expect(
       s3Mock.commandCalls(GetObjectCommand, { Key: originalKey, Bucket: env.s3Bucket }),
@@ -176,7 +195,7 @@ describe("PUT /users/me/profile-image", () => {
     const getProfileImage = () =>
       prisma.user.findUniqueOrThrow({
         where: { id: user.id },
-        select: { profileImageKey: true, profileImageVersion: true },
+        select: { imageKey: true },
       });
 
     const image = await sharp({
@@ -198,7 +217,7 @@ describe("PUT /users/me/profile-image", () => {
 
     await register().expect(200);
     const registered = await getProfileImage();
-    const imageKey = registered.profileImageKey;
+    const imageKey = registered.imageKey;
     expect.assert(imageKey);
 
     s3Mock.reset();
@@ -221,20 +240,18 @@ describe("PUT /users/me/profile-image", () => {
     expect(await getProfileImage()).toEqual(registered);
   });
 
-  const setupRegistration = async (profileImageVersion = 3) => {
-    const user = await createTestUser();
-    const existingProfile = {
-      profileImageKey: `profiles/${user.id}/${randomUUID()}/${randomUUID()}`,
-      profileImageVersion,
-    };
-    await prisma.user.update({ where: { id: user.id }, data: existingProfile });
+  const setupRegistration = async (initiallyRegistered = false) => {
+    const profileImage = "https://example.test/legacy-profile.png";
+    const user = await createTestUser({ profileImage });
+    const previousKey = initiallyRegistered ? `profiles/${user.id}/legacy/attempt` : null;
+    if (previousKey) {
+      await prisma.user.update({ where: { id: user.id }, data: { imageKey: previousKey } });
+    }
     const image = await sharp({
-      create: { width: 128, height: 128, channels: 3, background: "#fff" },
+      create: { width: 256, height: 192, channels: 3, background: "#fff" },
     })
       .png()
       .toBuffer();
-    const original = () => ({ Body: sdkStreamMixin(Readable.from(image)) });
-    s3Mock.on(GetObjectCommand).callsFake(original);
     s3Mock.on(PutObjectCommand).resolves({});
     s3Mock.on(DeleteObjectCommand).resolves({});
     vi.mocked(createCloudfrontSignedUrl).mockImplementation((key) =>
@@ -242,162 +259,182 @@ describe("PUT /users/me/profile-image", () => {
     );
 
     const app = createApp();
-    const createUpload = () => {
-      const uuid = randomUUID();
-      const originalKey = `uploads/${user.id}/${uuid}`;
-      return {
-        originalKey,
-        imagePrefix: `profiles/${user.id}/${uuid}`,
-        register: () =>
-          request(app)
-            .put("/users/me/profile-image")
-            .set("Origin", env.frontendOrigin)
-            .set("Cookie", createAccessTokenCookie(user.id))
-            .send({ objectKey: originalKey, crop: { x: 0, y: 0, width: 128, height: 128 } }),
-      };
-    };
+    const put = () =>
+      request(app)
+        .put("/users/me/profile-image")
+        .set("Origin", env.frontendOrigin)
+        .set("Cookie", createAccessTokenCookie(user.id));
+    const register = () =>
+      put()
+        .field("cropX", "0")
+        .field("cropY", "0")
+        .field("cropSize", "128")
+        .attach("image", image, "profile.png");
     const getProfileImage = () =>
       prisma.user.findUniqueOrThrow({
         where: { id: user.id },
-        select: { profileImageKey: true, profileImageVersion: true },
+        select: { imageKey: true, profileImage: true },
       });
-    return { userId: user.id, existingProfile, createUpload, getProfileImage, original };
+    return { userId: user.id, previousKey, profileImage, put, register, getProfileImage };
   };
 
-  describe("overlapping registrations", () => {
+  it("returns the JSON upload's signed URLs when the original disappears during lookup", async () => {
+    const { userId, put } = await setupRegistration();
+    const uuid = randomUUID();
+    const currentPrefix = `profiles/${userId}/${uuid}/${randomUUID()}`;
+    s3Mock.on(GetObjectCommand).callsFake(async () => {
+      await prisma.user.update({
+        where: { id: userId },
+        data: { imageKey: currentPrefix },
+      });
+      throw new NoSuchKey({ message: "Original expired", $metadata: { httpStatusCode: 404 } });
+    });
+
+    const response = await put()
+      .send({
+        objectKey: `uploads/${userId}/${uuid}`,
+        crop: { x: 0, y: 0, width: 128, height: 128 },
+      })
+      .expect(200);
+
+    expect(getBody<UploadProfileImageResponseBody>(response)).toEqual(signedUrls(currentPrefix));
+    expect(writtenKeys()).toEqual([]);
+    expect(deletedKeys()).toEqual([]);
+  });
+
+  describe("multipart registration", () => {
     it.each([
-      { sameUuid: true, failedCleanup: false, status: 200 },
-      { sameUuid: false, failedCleanup: true, status: 409 },
+      { initiallyRegistered: false, status: 201 },
+      { initiallyRegistered: true, status: 200 },
     ])(
-      "returns $status after losing the OCC update (same UUID: $sameUuid)",
-      async ({ sameUuid, failedCleanup, status }) => {
-        const { existingProfile, createUpload, getProfileImage } = await setupRegistration();
-        const loser = createUpload();
-        const winner = sameUuid ? loser : createUpload();
-        const loserWriting = createSignal();
-        const resumeLoser = createSignal();
-        const deleteError = new Error("S3 could not delete the losing thumbnail");
-        const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-        let losingThumbnail: string | undefined;
+      "stores both WebPs and returns only a signed thumbnail with $status",
+      async ({ initiallyRegistered, status }) => {
+        const { userId, profileImage, register, getProfileImage } =
+          await setupRegistration(initiallyRegistered);
 
-        s3Mock.on(PutObjectCommand).callsFake(async ({ Key }: PutObjectCommandInput) => {
-          if (Key?.endsWith("/thumbnail.webp") && !losingThumbnail) {
-            losingThumbnail = Key;
-            loserWriting.resolve();
-            await resumeLoser.promise;
-          }
-          return {};
+        const response = await register().expect(status);
+        const { imageKey, profileImage: legacyImage } = await getProfileImage();
+        expect.assert(imageKey);
+        expect(imageKey).toMatch(new RegExp(`^profiles/${userId}/[0-9a-f-]{36}$`));
+        expect(legacyImage).toBe(profileImage);
+        expect(writtenKeys()).toEqual(variantKeys(imageKey));
+        expect(deletedKeys()).toEqual([]);
+        expect(s3Mock.commandCalls(GetObjectCommand)).toHaveLength(0);
+
+        const signer = vi.mocked(createCloudfrontSignedUrl);
+        expect(signer).toHaveBeenCalledExactlyOnceWith(`${imageKey}/thumbnail.webp`);
+        expect(getBody<RegisterProfileImageResponseBody>(response)).toEqual({
+          thumbnailUrl: signedUrls(imageKey).thumbnailUrl,
         });
-        s3Mock.on(DeleteObjectCommand).callsFake(({ Key }: DeleteObjectCommandInput) => {
-          if (failedCleanup && Key === losingThumbnail) throw deleteError;
-          return {};
-        });
-
-        const first = loser.register().then((response) => response);
-        try {
-          await Promise.race([loserWriting.promise, first]);
-          expect.assert(losingThumbnail);
-          const winningResponse = await winner.register().expect(200);
-          const current = await getProfileImage();
-          expect.assert(current.profileImageKey);
-          expect(current.profileImageVersion).toBe(existingProfile.profileImageVersion + 1);
-          expect(current.profileImageKey.startsWith(`${winner.imagePrefix}/`)).toBe(true);
-          const losingPrefix = losingThumbnail.replace(/\/thumbnail\.webp$/, "");
-          expect(losingPrefix.startsWith(`${loser.imagePrefix}/`)).toBe(true);
-          expect(losingPrefix).not.toBe(current.profileImageKey);
-
-          resumeLoser.resolve();
-          const losingResponse = await first;
-          expect(losingResponse.status).toBe(status);
-          if (sameUuid) {
-            expect(getBody<UploadProfileImageResponseBody>(losingResponse)).toEqual(
-              signedUrls(current.profileImageKey),
-            );
-            expect(getBody<UploadProfileImageResponseBody>(winningResponse)).toEqual(
-              signedUrls(current.profileImageKey),
-            );
-          }
-          expect(deletedKeys()).toEqual(variantKeys(losingPrefix));
-          expect(await getProfileImage()).toEqual(current);
-          if (failedCleanup) {
-            expect(logError).toHaveBeenCalledWith(expect.any(String), losingThumbnail, deleteError);
-          }
-        } finally {
-          resumeLoser.resolve();
-          await first;
-          logError.mockRestore();
+        for (const {
+          args: [command],
+        } of s3Mock.commandCalls(PutObjectCommand)) {
+          const { Body, Bucket, Key, ContentType } = command.input;
+          expect(Bucket).toBe(env.s3Bucket);
+          expect(ContentType).toBe("image/webp");
+          expect.assert(Buffer.isBuffer(Body));
+          const thumbnail = Key?.endsWith("/thumbnail.webp");
+          expect(await sharp(Body).metadata()).toMatchObject({
+            format: "webp",
+            width: thumbnail ? 128 : 256,
+            height: thumbnail ? 128 : 192,
+          });
         }
       },
     );
 
-    it("returns the current UUID's URLs when the original disappears during lookup", async () => {
-      const { userId, existingProfile, createUpload } = await setupRegistration();
-      const upload = createUpload();
-      const currentPrefix = `${upload.imagePrefix}/${randomUUID()}`;
-      s3Mock.on(GetObjectCommand).callsFake(async () => {
-        await prisma.user.update({
-          where: { id: userId },
-          data: {
-            profileImageKey: currentPrefix,
-            profileImageVersion: existingProfile.profileImageVersion + 1,
-          },
-        });
-        throw new NoSuchKey({ message: "Original expired", $metadata: { httpStatusCode: 404 } });
-      });
+    it("serializes the first-registration decision when both requests reach a locked user row", async () => {
+      const { userId, register, getProfileImage } = await setupRegistration();
+      const locker = new Client({ connectionString: env.dbURL });
+      await locker.connect();
+      let requests: Promise<Response[]> | undefined;
+      try {
+        await locker.query("BEGIN");
+        await locker.query('SELECT id FROM "User" WHERE id = $1 FOR UPDATE', [userId]);
+        requests = Promise.all([register(), register()]);
+        await waitForDatabaseLocks(locker, 2);
+        expect(writtenKeys()).toHaveLength(4);
+        expect(vi.mocked(createCloudfrontSignedUrl)).not.toHaveBeenCalled();
+      } finally {
+        await locker.query("ROLLBACK");
+        await locker.end();
+        await requests;
+      }
 
-      const response = await upload.register().expect(200);
-
-      expect(getBody<UploadProfileImageResponseBody>(response)).toEqual(signedUrls(currentPrefix));
-      expect(writtenKeys()).toEqual([]);
+      const responses = await requests;
+      expect.assert(responses);
+      expect(responses.map(({ status }) => status).sort()).toEqual([200, 201]);
+      const { imageKey } = await getProfileImage();
+      expect.assert(imageKey);
+      const [first, replacement] = [
+        responses.find(({ status }) => status === 201)!,
+        responses.find(({ status }) => status === 200)!,
+      ];
+      const finalUrl = signedUrls(imageKey).thumbnailUrl;
+      expect(getBody<RegisterProfileImageResponseBody>(replacement).thumbnailUrl).toBe(finalUrl);
+      expect(getBody<RegisterProfileImageResponseBody>(first).thumbnailUrl).not.toBe(finalUrl);
+      expect(new Set(writtenKeys()).size).toBe(4);
       expect(deletedKeys()).toEqual([]);
     });
-  });
 
-  describe("registration failure recovery", () => {
     it("waits for the other write before cleaning up a partial storage failure", async () => {
-      const { existingProfile, createUpload, getProfileImage } = await setupRegistration();
-      const responsePending = createSignal();
+      const { previousKey, register, getProfileImage } = await setupRegistration(true);
+      const detailWriting = createSignal();
       const finishDetailWrite = createSignal();
       s3Mock.on(PutObjectCommand).callsFake(async ({ Key }: PutObjectCommandInput) => {
         if (Key?.endsWith("/thumbnail.webp")) throw new Error("S3 thumbnail write failed");
-        responsePending.resolve();
+        detailWriting.resolve();
         await finishDetailWrite.promise;
         return {};
       });
 
-      const registration = createUpload()
-        .register()
-        .then((response) => response);
+      const pending = register().then((response) => response);
       try {
-        await Promise.race([responsePending.promise, registration]);
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await Promise.race([detailWriting.promise, pending]);
+        expect(writtenKeys()).toHaveLength(2);
         expect(deletedKeys()).toEqual([]);
+        expect((await getProfileImage()).imageKey).toBe(previousKey);
       } finally {
         finishDetailWrite.resolve();
-        await registration;
+        await pending;
       }
 
-      expect((await registration).status).toBe(500);
+      expect((await pending).status).toBe(500);
       expect(deletedKeys()).toEqual(writtenKeys());
-      expect(await getProfileImage()).toEqual(existingProfile);
+      expect((await getProfileImage()).imageKey).toBe(previousKey);
+      expect(vi.mocked(createCloudfrontSignedUrl)).not.toHaveBeenCalled();
     });
 
-    it("deletes both new images when PostgreSQL rejects the version increment", async () => {
-      const { existingProfile, createUpload, getProfileImage } =
-        await setupRegistration(2_147_483_647);
+    it("deletes both new images when PostgreSQL rejects the update", async () => {
+      const { previousKey, register, getProfileImage } = await setupRegistration(true);
+      await prisma.$executeRaw`ALTER TABLE "User" ADD CONSTRAINT "test_reject_profile_update" CHECK (false) NOT VALID`;
+      try {
+        await register().expect(500);
 
-      await createUpload().register().expect(500);
+        expect(writtenKeys()).toHaveLength(2);
+        expect(deletedKeys()).toEqual(writtenKeys());
+        expect((await getProfileImage()).imageKey).toBe(previousKey);
+        expect(vi.mocked(createCloudfrontSignedUrl)).not.toHaveBeenCalled();
+      } finally {
+        await prisma.$executeRaw`ALTER TABLE "User" DROP CONSTRAINT "test_reject_profile_update"`;
+      }
+    });
+
+    it("cleans up both images when the authenticated user's row is gone", async () => {
+      const { userId, register } = await setupRegistration();
+      await prisma.user.delete({ where: { id: userId } });
+
+      await register().expect(500);
 
       expect(writtenKeys()).toHaveLength(2);
       expect(deletedKeys()).toEqual(writtenKeys());
-      expect(await getProfileImage()).toEqual(existingProfile);
+      expect(vi.mocked(createCloudfrontSignedUrl)).not.toHaveBeenCalled();
     });
 
     it.each(["COMMIT", "ROLLBACK"] as const)(
-      "isolates a retry while the previous DB update is unresolved and later ends with %s",
+      "preserves files after an unknown DB result and classifies the next request after %s",
       async (outcome) => {
-        const { existingProfile, createUpload, getProfileImage } = await setupRegistration();
-        const upload = createUpload();
+        const { register, getProfileImage } = await setupRegistration();
         const previousConnection = new Client({ connectionString: env.dbURL });
         await previousConnection.connect();
         const error = new PrismaClientKnownRequestError("DB update response lost", {
@@ -406,61 +443,43 @@ describe("PUT /users/me/profile-image", () => {
         });
         let uncertainPrefix: string | undefined;
         const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-        const update = vi
-          .spyOn(userRepository, "updateUserProfileImage")
-          .mockImplementationOnce(async (userId, version, imageKey) => {
-            const result = await previousConnection.query(
-              `UPDATE "User" SET "profileImageKey" = $1, "profileImageVersion" = "profileImageVersion" + 1
-               WHERE id = $2 AND "profileImageVersion" = $3`,
-              [imageKey, userId, version],
-            );
-            expect(result.rowCount).toBe(1);
-            uncertainPrefix = imageKey;
-            throw error;
-          });
+        const update = vi.spyOn(userRepository, "updateUserProfileImage");
+        // Inject a lost response after a real write without changing its commit outcome.
+        update.mockImplementationOnce(async (userId, imageKey) => {
+          const result = await previousConnection.query(
+            'UPDATE "User" SET "imageKey" = $1 WHERE id = $2',
+            [imageKey, userId],
+          );
+          expect(result.rowCount).toBe(1);
+          uncertainPrefix = imageKey;
+          throw error;
+        });
         try {
           await previousConnection.query("BEGIN");
-          await upload.register().expect(500);
+          await register().expect(500);
           expect.assert(uncertainPrefix);
           expect(writtenKeys()).toEqual(variantKeys(uncertainPrefix));
           expect(deletedKeys()).toEqual([]);
-          expect(logError).toHaveBeenCalledWith(
-            "Profile image registration DB update result is unknown",
-            expect.objectContaining({ originalObjectKey: upload.originalKey }),
-            error,
-          );
+          expect(vi.mocked(createCloudfrontSignedUrl)).not.toHaveBeenCalled();
 
-          s3Mock.resetHistory();
-          const retryStored = createSignal();
-          s3Mock.on(PutObjectCommand).callsFake(() => {
-            if (writtenKeys().length === 2) retryStored.resolve();
-            return {};
-          });
-          const retry = upload.register().then((response) => response);
+          const retry = register()
+            .expect(outcome === "COMMIT" ? 200 : 201)
+            .then((response) => response);
           try {
-            await Promise.race([retryStored.promise, retry]);
-            expect(writtenKeys()).toHaveLength(2);
-            expect(writtenKeys()).not.toEqual(variantKeys(uncertainPrefix));
+            await waitForDatabaseLocks(previousConnection, 1);
+            expect(new Set(writtenKeys()).size).toBe(4);
           } finally {
             await previousConnection.query(outcome);
             await retry;
           }
 
-          const current = await getProfileImage();
-          expect.assert(current.profileImageKey);
-          expect(current.profileImageVersion).toBe(existingProfile.profileImageVersion + 1);
-          const response = await retry;
-          expect(response.status).toBe(200);
-          expect(getBody<UploadProfileImageResponseBody>(response)).toEqual(
-            signedUrls(current.profileImageKey),
+          const { imageKey } = await getProfileImage();
+          expect.assert(imageKey);
+          expect(imageKey).not.toBe(uncertainPrefix);
+          expect(writtenKeys()).toEqual(
+            [...variantKeys(uncertainPrefix), ...variantKeys(imageKey)].sort(),
           );
-          if (outcome === "COMMIT") {
-            expect(current.profileImageKey).toBe(uncertainPrefix);
-            expect(deletedKeys()).toEqual(writtenKeys());
-          } else {
-            expect(writtenKeys()).toEqual(variantKeys(current.profileImageKey));
-            expect(deletedKeys()).toEqual([]);
-          }
+          expect(deletedKeys()).toEqual([]);
         } finally {
           update.mockRestore();
           logError.mockRestore();
@@ -469,10 +488,28 @@ describe("PUT /users/me/profile-image", () => {
       },
     );
 
+    it("retains the committed key and files when signing fails after the update", async () => {
+      const { register, getProfileImage } = await setupRegistration();
+      const signer = vi.mocked(createCloudfrontSignedUrl);
+      signer.mockImplementationOnce(async (thumbnailKey) => {
+        expect.assert(thumbnailKey.endsWith("/thumbnail.webp"));
+        const committedKey = thumbnailKey.slice(0, -"/thumbnail.webp".length);
+        expect((await getProfileImage()).imageKey).toBe(committedKey);
+        throw new Error("Signing failed");
+      });
+
+      await register().expect(500);
+
+      const { imageKey } = await getProfileImage();
+      expect.assert(imageKey);
+      expect(writtenKeys()).toEqual(variantKeys(imageKey));
+      expect(deletedKeys()).toEqual([]);
+      await register().expect(200);
+    });
+
     it("keeps the successful files when an earlier attempt's S3 write and delete arrive late", async () => {
-      const { createUpload, getProfileImage } = await setupRegistration();
-      const upload = createUpload();
-      const stored = new Map<string, unknown>([[upload.originalKey, "original"]]);
+      const { register, getProfileImage } = await setupRegistration();
+      const stored = new Map<string, unknown>();
       const lateOperations: (() => void)[] = [];
       let firstAttempt = true;
       const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -500,17 +537,17 @@ describe("PUT /users/me/profile-image", () => {
       });
 
       try {
-        await upload.register().expect(500);
+        await register().expect(500);
         const earlierKeys = writtenKeys();
         expect(deletedKeys()).toEqual(earlierKeys);
         expect(lateOperations).toHaveLength(2);
         s3Mock.resetHistory();
 
         firstAttempt = false;
-        await upload.register().expect(200);
-        const current = await getProfileImage();
-        expect.assert(current.profileImageKey);
-        const activeKeys = variantKeys(current.profileImageKey);
+        await register().expect(201);
+        const { imageKey } = await getProfileImage();
+        expect.assert(imageKey);
+        const activeKeys = variantKeys(imageKey);
         expect(writtenKeys()).toEqual(activeKeys);
         expect(earlierKeys.some((key) => activeKeys.includes(key))).toBe(false);
         const registeredFiles = activeKeys.map((key) => stored.get(key));
@@ -519,16 +556,15 @@ describe("PUT /users/me/profile-image", () => {
         lateOperations.forEach((apply) => apply());
 
         expect(activeKeys.map((key) => stored.get(key))).toEqual(registeredFiles);
-        expect(stored.get(upload.originalKey)).toBe("original");
         expect(deletedKeys()).toEqual([]);
-        expect(await getProfileImage()).toEqual(current);
+        expect((await getProfileImage()).imageKey).toBe(imageKey);
       } finally {
         logError.mockRestore();
       }
     });
 
-    it("has no open DB transaction during S3 calls or image processing", async () => {
-      const { original, createUpload } = await setupRegistration();
+    it("has no open DB transaction while processing, writing to S3, or signing", async () => {
+      const { register } = await setupRegistration();
       const observer = new Client({ connectionString: env.dbURL });
       await observer.connect();
 
@@ -536,13 +572,13 @@ describe("PUT /users/me/profile-image", () => {
       const observe = async (stage: string) => {
         const {
           rows: [row],
-        } = await observer.query<{ open: boolean }>(
-          `SELECT EXISTS (
-             SELECT FROM pg_stat_activity
-             WHERE datname = current_database() AND usename = current_user
-               AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND xact_start IS NOT NULL
-           ) AS open`,
-        );
+        } = await observer.query<{ open: boolean }>(`
+          SELECT EXISTS (
+            SELECT FROM pg_stat_activity
+            WHERE datname = current_database() AND usename = current_user
+              AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND xact_start IS NOT NULL
+          ) AS open
+        `);
         expect(row?.open).toBe(false);
         stages.add(stage);
       };
@@ -553,18 +589,18 @@ describe("PUT /users/me/profile-image", () => {
         await observe("sharp");
         return this.metadata();
       });
-      s3Mock.on(GetObjectCommand).callsFake(async () => {
-        await observe("get");
-        return original();
-      });
       s3Mock.on(PutObjectCommand).callsFake(async () => {
         await observe("put");
         return {};
       });
+      vi.mocked(createCloudfrontSignedUrl).mockImplementation(async (key) => {
+        await observe("sign");
+        return `https://${env.cloudfrontDomain}/${key}?Signature=test`;
+      });
 
       try {
-        await createUpload().register().expect(200);
-        expect(stages).toEqual(new Set(["get", "sharp", "put"]));
+        await register().expect(201);
+        expect(stages).toEqual(new Set(["sharp", "put", "sign"]));
       } finally {
         metadata.mockRestore();
         await observer.end();
@@ -643,7 +679,7 @@ describe("PUT /users/me/profile-image", () => {
       previousImageKey = `profiles/${userId}/${randomUUID()}`;
       await prisma.user.update({
         where: { id: userId },
-        data: { profileImageKey: previousImageKey, profileImageVersion: 1 },
+        data: { imageKey: previousImageKey },
       });
     });
 
@@ -665,9 +701,9 @@ describe("PUT /users/me/profile-image", () => {
       expect(s3Mock.commandCalls(PutObjectCommand)).toHaveLength(0);
       const profileImage = await prisma.user.findUniqueOrThrow({
         where: { id: userId },
-        select: { profileImageKey: true, profileImageVersion: true },
+        select: { imageKey: true },
       });
-      expect(profileImage).toEqual({ profileImageKey: previousImageKey, profileImageVersion: 1 });
+      expect(profileImage).toEqual({ imageKey: previousImageKey });
     };
 
     it("returns 404 when S3 reports that the original does not exist", async () => {

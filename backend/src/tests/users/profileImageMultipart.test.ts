@@ -63,16 +63,6 @@ describe("PUT /users/me/profile-image multipart request", () => {
     expect(req.body).toMatchObject({ cropX: 0, cropY: 17, cropSize: 1 });
   });
 
-  it("reports that multipart registration is not yet implemented after processing a PNG", async () => {
-    const png = await sharp({ create: { width: 24, height: 24, channels: 3, background: "red" } })
-      .png()
-      .toBuffer();
-
-    await attachImage(addCrop(put()), png).expect(501, {
-      error: { message: "Multipart profile image registration is not implemented" },
-    });
-  });
-
   it("rejects a non-image payload after multipart validation", async () => {
     await attachImage(addCrop(put())).expect(400, {
       error: { message: "Invalid profile image", code: "INVALID_IMAGE_REQUEST" },

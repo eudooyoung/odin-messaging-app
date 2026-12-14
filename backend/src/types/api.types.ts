@@ -92,8 +92,11 @@ export type CreateProfileImageUploadUrlInput = {
   size: number;
 };
 
-export type UploadProfileImageResponseBody = {
+export type RegisterProfileImageResponseBody = {
   thumbnailUrl: string;
+};
+
+export type UploadProfileImageResponseBody = RegisterProfileImageResponseBody & {
   detailUrl: string;
 };
 

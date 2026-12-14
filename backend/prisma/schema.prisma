@@ -16,20 +16,19 @@ datasource db {
 }
 
 model User {
-  id                  Int              @id @default(autoincrement())
-  username            String           @unique @db.VarChar(30)
-  handle              String           @unique @db.VarChar(30)
-  passwordHash        String
-  displayName         String           @db.VarChar(50)
-  bio                 String?          @db.VarChar(300)
-  profileImage        String?
-  profileImageKey     String?
-  profileImageVersion Int              @default(0)
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
-  conversations       Conversation[]
-  messages            Message[]
-  refreshSessions     RefreshSession[]
+  id              Int              @id @default(autoincrement())
+  username        String           @unique @db.VarChar(30)
+  handle          String           @unique @db.VarChar(30)
+  passwordHash    String
+  displayName     String           @db.VarChar(50)
+  bio             String?          @db.VarChar(300)
+  profileImage    String?
+  imageKey        String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  conversations   Conversation[]
+  messages        Message[]
+  refreshSessions RefreshSession[]
 }
 
 model RefreshSession {

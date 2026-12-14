@@ -207,6 +207,58 @@ const rejectedProfileImageUpdateCodes = new Set([
   "P2034",
 ]);
 
+const storeProfileImage = async (
+  userId: number,
+  imagePrefix: string,
+  { thumbnail, detail }: Awaited<ReturnType<typeof createProfileImageVariants>>,
+) => {
+  const thumbnailKey = `${imagePrefix}/thumbnail.webp`;
+  const detailKey = `${imagePrefix}/detail.webp`;
+  const writes = await Promise.allSettled([
+    putObject(thumbnailKey, thumbnail, "image/webp"),
+    putObject(detailKey, detail, "image/webp"),
+  ]);
+  const failedWrite = writes.find((result) => result.status === "rejected");
+  if (failedWrite) {
+    await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
+    throw failedWrite.reason;
+  }
+
+  const update = await updateUserProfileImage(userId, imagePrefix).catch(async (error: unknown) => {
+    if (
+      error instanceof PrismaClientKnownRequestError &&
+      rejectedProfileImageUpdateCodes.has(error.code)
+    ) {
+      await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
+    } else {
+      console.error(
+        "Profile image registration DB update result is unknown",
+        { userId, thumbnailKey, detailKey },
+        error,
+      );
+    }
+    throw error;
+  });
+
+  if ("rejection" in update) {
+    await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
+    throw update.rejection;
+  }
+
+  return { created: update.created, thumbnailKey };
+};
+
+export const registerProfileImageService = async (
+  userId: number,
+  input: RegisterProfileImageInput,
+) => {
+  const variants = await processProfileImage(input);
+  const imagePrefix = `profiles/${userId}/${randomUUID()}`;
+  const { created, thumbnailKey } = await storeProfileImage(userId, imagePrefix, variants);
+  const thumbnailUrl = await createCloudfrontSignedUrl(thumbnailKey);
+  return { created, thumbnailUrl };
+};
+
 const createProfileImageSignedUrls = async (prefix: string) => {
   const [thumbnailUrl, detailUrl] = await Promise.all([
     createCloudfrontSignedUrl(`${prefix}/thumbnail.webp`),
@@ -237,14 +289,14 @@ export const uploadProfileImageService = async (
 
   const uuid = originalObjectKey.slice(uploadPrefix.length);
   const profilePrefix = `profiles/${userId}/${uuid}`;
-  const registeredPrefix = getMatchingImagePrefix(user.profileImageKey, profilePrefix);
+  const registeredPrefix = getMatchingImagePrefix(user.imageKey, profilePrefix);
   if (registeredPrefix) {
     return createProfileImageSignedUrls(registeredPrefix);
   }
 
   const findRegisteredPrefix = async () => {
     const current = await findUserProfileImageState(userId);
-    return getMatchingImagePrefix(current?.profileImageKey, profilePrefix);
+    return getMatchingImagePrefix(current?.imageKey, profilePrefix);
   };
 
   const bytes = await readOriginalProfileImage(originalObjectKey);
@@ -256,58 +308,9 @@ export const uploadProfileImageService = async (
     throw new NotFoundError("Image upload not found");
   }
 
-  const { thumbnail, detail } = await createProfileImageVariants(
-    await decodeOriginalProfileImage(bytes),
-    crop,
-  );
-
+  const variants = await createProfileImageVariants(await decodeOriginalProfileImage(bytes), crop);
   const imagePrefix = `${profilePrefix}/${randomUUID()}`;
-  const thumbnailKey = `${imagePrefix}/thumbnail.webp`;
-  const detailKey = `${imagePrefix}/detail.webp`;
-  const writes = await Promise.allSettled([
-    putObject(thumbnailKey, thumbnail, "image/webp"),
-    putObject(detailKey, detail, "image/webp"),
-  ]);
-  const failedWrite = writes.find((result) => result.status === "rejected");
-  if (failedWrite) {
-    await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
-    throw failedWrite.reason;
-  }
-
-  const { count } = await updateUserProfileImage(
-    userId,
-    user.profileImageVersion,
-    imagePrefix,
-  ).catch(async (error: unknown) => {
-    if (
-      error instanceof PrismaClientKnownRequestError &&
-      rejectedProfileImageUpdateCodes.has(error.code)
-    ) {
-      await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
-    } else {
-      console.error(
-        "Profile image registration DB update result is unknown",
-        {
-          userId,
-          expectedProfileImageVersion: user.profileImageVersion,
-          originalObjectKey,
-          thumbnailKey,
-          detailKey,
-        },
-        error,
-      );
-    }
-    throw error;
-  });
-
-  if (count === 0) {
-    await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
-    const currentPrefix = await findRegisteredPrefix();
-    if (currentPrefix) {
-      return createProfileImageSignedUrls(currentPrefix);
-    }
-    throw new ConflictError("Profile image changed during registration");
-  }
+  await storeProfileImage(userId, imagePrefix, variants);
 
   return createProfileImageSignedUrls(imagePrefix);
 };
