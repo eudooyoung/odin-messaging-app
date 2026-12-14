@@ -1,4 +1,4 @@
-import { type PointerEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { getProfilePhotoCrop, type ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
 
@@ -17,19 +17,22 @@ type Drag = { id: number; x: number; y: number; crop: ProfilePhotoCrop };
 
 type Props = {
   image: ProfilePhotoImage;
-  isSaving?: boolean;
-  children?: ReactNode;
+  upload?: { progress?: number } | null;
+  errorMessage?: string | null;
   onCancel: () => void;
   onSave: (crop: ProfilePhotoCrop) => void;
 };
 
 export function ProfilePhotoCropDialog({
   image,
-  isSaving = false,
-  children,
+  upload = null,
+  errorMessage,
   onCancel,
   onSave,
 }: Props) {
+  const isSaving = upload !== null;
+  const progress = upload?.progress;
+  const percentage = progress === undefined ? undefined : progress * 100;
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -99,7 +102,6 @@ export function ProfilePhotoCropDialog({
       ref={dialog}
       aria-labelledby={titleId}
       aria-describedby={instructionsId}
-      aria-busy={isSaving}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-120 overflow-y-auto rounded-xl bg-white p-6 text-neutral-900 shadow-2xl ring-1 ring-neutral-200 ring-inset backdrop:bg-[#17241d]/58"
       onCancel={(event) => {
         event.preventDefault();
@@ -155,7 +157,7 @@ export function ProfilePhotoCropDialog({
           <label htmlFor={zoomId} className="text-sm font-semibold">
             Zoom
           </label>
-          <div className="flex h-6 items-center gap-3">
+          <div className={`flex h-6 items-center gap-3 ${isSaving ? "text-[#8a9489]" : ""}`}>
             <svg
               aria-hidden="true"
               className="size-5 shrink-0"
@@ -174,14 +176,15 @@ export function ProfilePhotoCropDialog({
               max={100}
               value={zoom}
               disabled={!canZoom || isSaving}
+              data-uploading={isSaving || undefined}
               onChange={(event) => {
                 drag.current = null;
                 setZoom(event.currentTarget.valueAsNumber);
               }}
               style={{
-                background: `linear-gradient(to right, var(--color-primary-600) ${zoom}%, var(--color-neutral-200) ${zoom}%)`,
+                background: `linear-gradient(to right, ${isSaving ? "#bbc7bd" : "var(--color-primary-600)"} ${zoom}%, ${isSaving ? "#e2e7e1" : "var(--color-neutral-200)"} ${zoom}%)`,
               }}
-              className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60 [&::-moz-range-thumb]:size-4.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-primary-600 [&::-moz-range-thumb]:bg-white [&::-webkit-slider-thumb]:size-4.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-primary-600 [&::-webkit-slider-thumb]:bg-white"
+              className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60 data-uploading:opacity-100 [&::-moz-range-thumb]:size-4.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-primary-600 [&::-moz-range-thumb]:bg-white data-uploading:[&::-moz-range-thumb]:border-[#aab6ac] data-uploading:[&::-moz-range-thumb]:bg-[#f4f6f3] [&::-webkit-slider-thumb]:size-4.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-primary-600 [&::-webkit-slider-thumb]:bg-white data-uploading:[&::-webkit-slider-thumb]:border-[#aab6ac] data-uploading:[&::-webkit-slider-thumb]:bg-[#f4f6f3]"
             />
             <svg
               aria-hidden="true"
@@ -197,24 +200,76 @@ export function ProfilePhotoCropDialog({
           </div>
         </div>
 
-        {children}
-        <footer className="flex flex-wrap justify-end gap-2 border-t border-neutral-200 pt-4">
-          <button
-            type="button"
-            disabled={isSaving}
-            className="min-w-20 rounded-md border border-neutral-300 px-[15px] py-[9px] text-sm font-semibold text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={isSaving}
-            className="min-w-29 rounded-md bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
-            onClick={() => onSave(crop)}
-          >
-            Save photo
-          </button>
+        <footer className="flex flex-col gap-4 border-t border-neutral-200 pt-4">
+          {errorMessage && (
+            <p
+              role="alert"
+              className="flex items-center gap-2 rounded-md border border-[#f1d2cc] bg-[#fdf1ef] px-3 py-2.5 text-sm font-semibold text-[#893c33]"
+            >
+              <svg
+                aria-hidden="true"
+                className="size-4 shrink-0 text-[#a74439]"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              >
+                <circle cx="8" cy="8" r="6.5" />
+                <path d="M8 4.75v3.75m0 2.75v.1" />
+              </svg>
+              {errorMessage}
+            </p>
+          )}
+          <span role="status" className="sr-only">
+            {isSaving ? "Uploading..." : ""}
+          </span>
+          {isSaving && (
+            <span
+              role="progressbar"
+              aria-label="Photo upload progress"
+              aria-valuenow={percentage}
+              className="sr-only"
+            />
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              disabled={isSaving}
+              className="min-w-20 rounded-md border border-neutral-300 px-[15px] py-[9px] text-sm font-semibold text-neutral-700 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:border-[#e2e7e1] disabled:bg-[#f6f7f5] disabled:text-[#7b867b]"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isSaving}
+              className="inline-flex min-w-29 items-center justify-center gap-2 rounded-md bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:w-33 disabled:cursor-not-allowed disabled:bg-[#e2e7e1] disabled:px-2 disabled:text-[#526357]"
+              onClick={() => onSave(crop)}
+            >
+              {isSaving && (
+                <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 16 16" fill="none">
+                  <circle cx="8" cy="8" r="7" stroke="#b8c8bd" strokeWidth="2" />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="7"
+                    pathLength="100"
+                    transform="rotate(-90 8 8)"
+                    className={
+                      percentage === undefined
+                        ? "origin-center motion-safe:animate-spin"
+                        : undefined
+                    }
+                    stroke="var(--color-primary-600)"
+                    strokeWidth="2"
+                    strokeDasharray={`${percentage ?? 25} 100`}
+                  />
+                </svg>
+              )}
+              {isSaving ? "Uploading..." : errorMessage ? "Retry upload" : "Save photo"}
+            </button>
+          </div>
         </footer>
       </div>
     </dialog>

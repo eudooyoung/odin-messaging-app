@@ -4,7 +4,17 @@ export type UploadEvent =
   | { type: "start" | "complete" | "refresh" }
   | { type: "progress"; loaded: number; total: number; lengthComputable: boolean };
 
+export class UploadTimeoutError extends DOMException {
+  readonly duringRefresh: boolean;
+
+  constructor(duringRefresh: boolean) {
+    super("The upload timed out", "TimeoutError");
+    this.duringRefresh = duringRefresh;
+  }
+}
+
 type UploadOptions = {
+  timeoutMs: number;
   method: string;
   body: FormData;
   signal?: AbortSignal;
@@ -48,9 +58,41 @@ async function sendUpload(url: string, { method, body, signal, onUploadEvent }: 
   }
 }
 
-export function apiUpload(path: string, options: UploadOptions) {
-  return withAuthRecovery(path, () => sendUpload(`${API_URL}${path}`, options), {
-    signal: options.signal,
-    onRefresh: () => options.onUploadEvent?.({ type: "refresh" }),
-  });
+export async function apiUpload(path: string, options: UploadOptions) {
+  const deadlineController = new AbortController();
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, deadlineController.signal])
+    : deadlineController.signal;
+  const deadline = performance.now() + options.timeoutMs;
+  let refreshing = false;
+  const expire = () => deadlineController.abort(new UploadTimeoutError(refreshing));
+  const timer = setTimeout(expire, options.timeoutMs);
+
+  const checkDeadline = () => {
+    // A queued response can run before the timeout callback when browser timers are delayed.
+    if (performance.now() >= deadline) expire();
+    signal.throwIfAborted();
+  };
+
+  try {
+    return await withAuthRecovery(
+      path,
+      () => {
+        checkDeadline();
+        refreshing = false;
+        return sendUpload(`${API_URL}${path}`, { ...options, signal });
+      },
+      {
+        signal,
+        onRefresh: () => {
+          checkDeadline();
+          refreshing = true;
+          options.onUploadEvent?.({ type: "refresh" });
+        },
+      },
+    );
+  } finally {
+    clearTimeout(timer);
+    checkDeadline();
+  }
 }

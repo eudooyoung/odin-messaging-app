@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as uploadApi from "@/api/apiUpload.ts";
 import { apiFetch } from "@/api/apiFetch.ts";
 import { UserFacingError } from "@/api/UserFacingError.ts";
 import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
@@ -13,7 +14,7 @@ import { createTestQueryClient } from "@/tests/createTestQueryClient.ts";
 import { jsonResponse } from "@/tests/jsonResponse.ts";
 import { ProfilePage } from "./ProfilePage.tsx";
 import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
-import { registerProfilePhoto } from "./registerProfilePhoto.ts";
+import { ProfileImageRegistrationError, registerProfilePhoto } from "./registerProfilePhoto.ts";
 import type { UpdatedUserProfile, UserProfile } from "./user.type.ts";
 import { orientProfilePhoto } from "./profilePhotoOrientation.ts";
 import { userProfileQueryOptions } from "./userProfileQuery.ts";
@@ -23,7 +24,8 @@ vi.mock("@/api/apiFetch.ts", () => ({
   apiFetch: vi.fn(),
 }));
 
-vi.mock("./registerProfilePhoto.ts", () => ({
+vi.mock("./registerProfilePhoto.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./registerProfilePhoto.ts")>()),
   registerProfilePhoto: vi.fn(),
 }));
 
@@ -293,7 +295,7 @@ describe("ProfilePage", () => {
 
         const signal = vi.mocked(registerProfilePhoto).mock.lastCall?.[0].signal;
         expect(signal?.aborted).toBe(false);
-        expect(screen.getByRole("button", { name: "Save photo" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Uploading..." })).toBeDisabled();
         expect(screen.getByRole("slider", { name: "Zoom" })).toBeDisabled();
 
         await act(async () => {
@@ -345,6 +347,112 @@ describe("ProfilePage", () => {
       expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+
+    async function openCrop() {
+      const bitmap = { width: 260, height: 400, close: vi.fn() };
+      vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(bitmap));
+      const user = userEvent.setup();
+      const file = pngFile("portrait.png");
+      const { container } = renderProfilePage(queryClient);
+      await screen.findByRole("button", { name: "Add profile photo" });
+      await user.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, file);
+      const dialog = await screen.findByRole("dialog", { name: "Crop profile photo" });
+      return { user, file, bitmap, dialog };
+    }
+
+    it("keeps the modal locked and displays upload progress until the response", async () => {
+      const registration = createDeferred<{ thumbnailUrl: string }>();
+      mockRegistration(registration.promise);
+      const { user, dialog } = await openCrop();
+
+      await user.click(screen.getByRole("button", { name: "Save photo" }));
+      expect(screen.getByRole("button", { name: "Uploading..." })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      expect(screen.getByRole("slider", { name: "Zoom" })).toBeDisabled();
+      expect(screen.getByLabelText(/^Crop position/)).toHaveAttribute("aria-disabled", "true");
+      expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+      expect(dialog).toBeVisible();
+      expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+
+      const emit = vi.mocked(registerProfilePhoto).mock.lastCall?.[0].onUploadEvent;
+      act(() => emit?.({ type: "progress", loaded: 10, total: 40, lengthComputable: true }));
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+      expect(dialog).not.toHaveTextContent("25%");
+
+      act(() => emit?.({ type: "progress", loaded: 20, total: 0, lengthComputable: false }));
+      expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+      act(() => emit?.({ type: "progress", loaded: 40, total: 40, lengthComputable: true }));
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+      act(() => emit?.({ type: "complete" }));
+      expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+      expect(dialog).toBeVisible();
+
+      act(() => emit?.({ type: "refresh" }));
+      act(() => emit?.({ type: "start" }));
+      expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+      act(() => emit?.({ type: "progress", loaded: 4, total: 40, lengthComputable: true }));
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "10");
+
+      await act(async () => registration.resolve({ thumbnailUrl }));
+      expect(dialog).not.toBeInTheDocument();
+    });
+
+    it.each(["server failure", "timeout"] as const)(
+      "keeps the selected photo and crop after %s and sends a fresh request on Retry upload",
+      async (failure) => {
+        mockRegistration();
+        const register = vi.mocked(registerProfilePhoto);
+        const error =
+          failure === "timeout"
+            ? new uploadApi.UploadTimeoutError(false)
+            : new ProfileImageRegistrationError(503);
+        register.mockRejectedValueOnce(error);
+        const { user, file, bitmap, dialog } = await openCrop();
+        const zoom = screen.getByRole("slider", { name: "Zoom" });
+        fireEvent.change(zoom, { target: { value: "50" } });
+        await user.click(screen.getByRole("button", { name: "Save photo" }));
+
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent(
+          failure === "timeout" ? "Photo upload timed out." : "Photo couldn’t be uploaded.",
+        );
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+        expect(zoom).toBeEnabled();
+        expect(zoom).toHaveValue("50");
+        expect(bitmap.close).not.toHaveBeenCalled();
+        expect(register).toHaveBeenCalledOnce();
+
+        await user.click(screen.getByRole("button", { name: "Retry upload" }));
+        expect(register).toHaveBeenCalledTimes(2);
+        const [first, second] = register.mock.calls.map(([input]) => input);
+        expect(second.file).toBe(file);
+        expect(second.crop).toEqual(first.crop);
+        expect(second.signal).not.toBe(first.signal);
+        expect(dialog).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(["final 401", "timeout during refresh"] as const)(
+      "closes the modal and discards the selection after %s",
+      async (failure) => {
+        mockRegistration();
+        const error =
+          failure === "final 401"
+            ? new ProfileImageRegistrationError(401)
+            : new uploadApi.UploadTimeoutError(true);
+        vi.mocked(registerProfilePhoto).mockRejectedValueOnce(error);
+        const { user, bitmap, dialog } = await openCrop();
+        await user.click(screen.getByRole("button", { name: "Save photo" }));
+
+        expect(dialog).not.toBeInTheDocument();
+        expect(bitmap.close).toHaveBeenCalledOnce();
+        expect(screen.queryByRole("button", { name: "Retry upload" })).not.toBeInTheDocument();
+        expect(vi.mocked(registerProfilePhoto)).toHaveBeenCalledOnce();
+        if (failure === "timeout during refresh") {
+          expect(await screen.findByRole("alert")).toHaveTextContent("Photo upload timed out.");
+        }
+      },
+    );
 
     it("confirms the current oriented pixel square after zoom and keyboard movement", async () => {
       const onSave = vi.fn();

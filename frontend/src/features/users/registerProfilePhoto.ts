@@ -3,6 +3,7 @@ import { apiUpload, type UploadEvent } from "@/api/apiUpload.ts";
 import { UserFacingError } from "@/api/UserFacingError.ts";
 import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 
+const registrationTimeoutMs = 60_000;
 const registeredImageSchema = z.object({ thumbnailUrl: z.url({ protocol: /^https?$/ }) });
 
 export class ProfileImageRegistrationError extends UserFacingError {
@@ -30,6 +31,7 @@ export async function registerProfilePhoto({ file, crop, signal, onUploadEvent }
 
   const response = await apiUpload("/users/me/profile-image", {
     method: "PUT",
+    timeoutMs: registrationTimeoutMs,
     body,
     signal,
     onUploadEvent,

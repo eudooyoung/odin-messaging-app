@@ -1,16 +1,17 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useId, useLayoutEffect, useRef, useState } from "react";
-import { UserFacingError } from "@/api/UserFacingError.ts";
-import { UserFacingErrorMessage } from "@/components/UserFacingErrorMessage.tsx";
+import { UploadTimeoutError } from "@/api/apiUpload.ts";
 import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
 import type { AuthUser } from "@/features/auth/auth.type.ts";
 import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
 import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
-import { registerProfilePhoto } from "./registerProfilePhoto.ts";
+import { ProfileImageRegistrationError, registerProfilePhoto } from "./registerProfilePhoto.ts";
 import { profilePhotoAccept, validateProfilePhoto } from "./validateProfilePhoto.ts";
 
 type PhotoEditor = { file: File; image: ProfilePhotoImage };
+
+const timeoutMessage = "Photo upload timed out.";
 
 function belongsToCurrentSession(queryClient: QueryClient, userId: number) {
   const auth = queryClient.getQueryState<AuthUser | null>(authMeQueryOptions.queryKey);
@@ -28,8 +29,8 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
   const [registeredPhoto, setRegisteredPhoto] = useState<{ url: string; failed: boolean } | null>(
     null,
   );
-  const [isRegistering, setIsRegistering] = useState(false);
-  const [registrationError, setRegistrationError] = useState<Error | null>(null);
+  const [upload, setUpload] = useState<{ progress?: number } | null>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
   const activeRegistration = useRef<AbortController | null>(null);
 
   useLayoutEffect(() => {
@@ -50,7 +51,7 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
       setRegisteredPhoto(null);
       setError(null);
       setRegistrationError(null);
-      setIsRegistering(false);
+      setUpload(null);
     });
     return () => {
       unsubscribe();
@@ -96,12 +97,20 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
     const controller = new AbortController();
     activeRegistration.current = controller;
     setRegistrationError(null);
-    setIsRegistering(true);
+    setUpload({});
     try {
       const image = await registerProfilePhoto({
         file: editor.file,
         crop,
         signal: controller.signal,
+        onUploadEvent: (event) => {
+          if (activeRegistration.current !== controller) return;
+          if (event.type === "progress" && event.lengthComputable && event.total > 0) {
+            setUpload({ progress: event.loaded / event.total });
+          } else {
+            setUpload({});
+          }
+        },
       });
       if (controller.signal.aborted || !belongsToCurrentSession(queryClient, userId)) return;
 
@@ -109,13 +118,21 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
       closeEditor();
     } catch (error) {
       if (controller.signal.aborted) return;
-      setRegistrationError(
-        error instanceof UserFacingError ? error : new UserFacingError("Could not save the photo."),
-      );
+      if (error instanceof ProfileImageRegistrationError && error.status === 401) {
+        closeEditor();
+        void queryClient.invalidateQueries({ queryKey: authMeQueryOptions.queryKey, exact: true });
+      } else if (error instanceof UploadTimeoutError && error.duringRefresh) {
+        closeEditor();
+        setError(timeoutMessage);
+      } else {
+        setRegistrationError(
+          error instanceof UploadTimeoutError ? timeoutMessage : "Photo couldn’t be uploaded.",
+        );
+      }
     } finally {
       if (activeRegistration.current === controller) {
         activeRegistration.current = null;
-        setIsRegistering(false);
+        setUpload(null);
       }
     }
   };
@@ -190,19 +207,11 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
       {editor && (
         <ProfilePhotoCropDialog
           image={editor.image}
-          isSaving={isRegistering}
+          upload={upload}
+          errorMessage={registrationError}
           onCancel={closeEditor}
           onSave={(crop) => void savePhoto(crop)}
-        >
-          {registrationError && (
-            <div className="text-sm text-danger-700">
-              <UserFacingErrorMessage
-                error={registrationError}
-                fallbackMessage="Could not save the photo."
-              />
-            </div>
-          )}
-        </ProfilePhotoCropDialog>
+        />
       )}
     </div>
   );
