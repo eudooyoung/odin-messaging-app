@@ -97,6 +97,13 @@ export type UploadProfileImageResponseBody = {
   detailUrl: string;
 };
 
+export type RegisterProfileImageInput = {
+  image: Buffer;
+  cropX: number;
+  cropY: number;
+  cropSize: number;
+};
+
 export type UploadProfileImageInput = {
   objectKey: string;
   crop: {

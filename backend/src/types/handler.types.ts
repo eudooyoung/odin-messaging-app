@@ -17,6 +17,7 @@ import {
   type MeResponseBody,
   type RefreshResponseBody,
   type RegisterInput,
+  type RegisterProfileImageInput,
   type RegisterResponseBody,
   type SearchUsersQuery,
   type SearchUsersResponseBody,
@@ -90,6 +91,14 @@ export type UploadProfileImageHandler = RequestHandler<
   Record<string, never>,
   UploadProfileImageResponseBody,
   UploadProfileImageInput,
+  Record<string, never>,
+  { userId: number }
+>;
+
+export type RegisterProfileImageHandler = RequestHandler<
+  Record<string, never>,
+  never,
+  RegisterProfileImageInput,
   Record<string, never>,
   { userId: number }
 >;

@@ -40,3 +40,14 @@ export const uploadProfileImageSchema = z.object({
     })
     .refine(({ width, height }) => width === height),
 });
+
+const decimalInteger = z
+  .string()
+  .regex(/^[0-9]+$/)
+  .transform(Number);
+
+export const registerProfileImageFieldsSchema = z.object({
+  cropX: decimalInteger.pipe(z.int().nonnegative()),
+  cropY: decimalInteger.pipe(z.int().nonnegative()),
+  cropSize: decimalInteger.pipe(z.int().positive()),
+});

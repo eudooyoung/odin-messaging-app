@@ -1,3 +1,4 @@
+import NotImplementedError from "@/errors/notImplementedError.js";
 import {
   createProfileImageUploadUrlService,
   getUserProfileService,
@@ -8,6 +9,7 @@ import {
 import type {
   CreateProfileImageUploadUrlHandler,
   GetUserProfileHandler,
+  RegisterProfileImageHandler,
   SearchUsersHandler,
   UpdateUserProfileHandler,
   UploadProfileImageHandler,
@@ -50,4 +52,8 @@ export const uploadProfileImageController: UploadProfileImageHandler = async (re
   );
 
   res.status(200).json(uploadProfileImageResponseBody);
+};
+
+export const registerProfileImageController: RegisterProfileImageHandler = () => {
+  throw new NotImplementedError("Multipart profile image registration is not implemented");
 };
