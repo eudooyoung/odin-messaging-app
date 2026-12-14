@@ -175,10 +175,11 @@
   - 크롭 크기 반올림 후 산출한 좌상단 좌표를 x, y로 사용(단위: px)
 
     ```ts
-    cropSize = Math.round(size)
-    cropX = Math.max(0, Math.min(width - cropSize, Math.round(x)))
-    cropY = Math.max(0, Math.min(height - cropSize, Math.round(y)))
+    cropSize = Math.round(size);
+    cropX = Math.max(0, Math.min(width - cropSize, Math.round(x)));
+    cropY = Math.max(0, Math.min(height - cropSize, Math.round(y)));
     ```
+
 - **등록 진행 상태**
   - 등록 진행 중 크롭 모달 유지 및 크롭 조작·버튼 비활성화
   - 등록 중 사용자 취소 불가
@@ -207,4 +208,3 @@
   - 이미지 등록 요청·업로드 진행률 측정: XMLHttpRequest
   - 공통 인증 처리: 기존 apiFetch의 인증 복구 로직을 전송 방식과 분리하여 Fetch와 XMLHttpRequest에서 공유(토큰 갱신 요청은 Fetch 유지, 동시 갱신 방지 및 원 요청 1회 재시도 유지)
   - 사용자 정보 캐시 갱신: TanStack Query의 setQueryData
-
