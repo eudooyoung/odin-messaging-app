@@ -61,8 +61,8 @@
 
 - [ ] S0. 인프라 및 개발 환경 구성
   - [x] AWS 인프라 구성
-  - [ ] Backend 의존성 정리 및 설치
-  - [ ] Frontend 의존성 정리 및 설치
+  - [x] Backend 의존성 정리 및 설치
+  - [x] Frontend 의존성 정리 및 설치
 - [ ] S1. 이미지 등록
   - [ ] Backend
     - [ ] multipart 요청 파싱 및 입력 검증
