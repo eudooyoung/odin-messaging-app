@@ -4,7 +4,7 @@
 
 ## API 계층과 오류
 
-- Route는 method·path와 middleware·controller를 연결한다. 입력은 Zod schema와 validation middleware에서 검증하고 변환된 값만 넘긴다. 허용 필드가 확정된 요청은 기본적으로 `z.object()`를 사용하며, trim 여부는 필드의 의미에 맞춘다. 비밀번호는 trim하지 않는다.
+- Route는 method·path와 middleware·controller를 연결한다. 요청 형식에 맞는 파싱 이후 Zod schema와 validation middleware로 요청 데이터를 검증하고 변환된 값만 넘긴다. 바이너리 검증 등 별도 검증은 기능 명세를 따른다. 허용 필드가 확정된 요청은 기본적으로 `z.object()`를 사용하며, trim 여부는 필드의 의미에 맞춘다. 비밀번호는 trim하지 않는다.
 - Controller는 HTTP 경계에서 service를 호출하고 성공 응답을 만든다. Service는 권한·상태 전이 등 비즈니스 규칙을 담당하며 Express 타입에 의존하지 않는다. Repository는 Prisma query를 담당한다.
 - 예상 가능한 오류는 `CustomError` 하위 클래스로 Express 오류 흐름에 넘긴다. 에러 클래스는 파일당 하나를 `default export`한다. HTTP 오류 응답은 공통 handler가 만든다.
 - DB 오류는 발생 문맥에서 의미가 확정될 때 service에서 변환한다. 같은 Prisma 오류 코드라도 충돌한 제약에 따라 의미가 달라진다.

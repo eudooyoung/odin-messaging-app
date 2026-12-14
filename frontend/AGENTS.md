@@ -5,7 +5,7 @@
 ## 구조와 상태
 
 - 기능 전용 컴포넌트·hook·schema·query는 해당 `features/` 아래에 둔다. 실제로 공유하는 UI는 `components/`, 공통 HTTP 전송은 `api/`, 라우팅과 접근 제어는 `routes/`에 둔다.
-- 공통 `apiFetch`는 HTTP 전송과 인증 복구를 담당한다. endpoint의 상태와 오류는 feature query/mutation에서 해석하고, 컴포넌트는 사용자에게 보여줄 상태를 처리한다.
+- 공통 HTTP 계층은 전송과 인증 복구를 담당한다. `apiFetch` 외 전송 방식이 필요한 경우 기능 명세에 따라 인증 복구 로직을 공유한다. endpoint의 상태와 오류는 feature query/mutation에서 해석하고, 컴포넌트는 사용자에게 보여줄 상태를 처리한다.
 - 인증은 기존 auth query와 route guard로 관리한다. 인증 전환과 WebSocket 반영에서 기존 query key, pagination 및 캐시 수명 규칙을 지킨다. 취소 가능한 query의 `signal`은 HTTP 요청까지 전달한다.
 - 의미 있는 HTML과 접근성을 유지한다. 로딩·빈 결과·오류·취소 중 실제로 가능한 상태와 사용자가 화면에서 벗어날 수 있는 경로를 확인한다. 공유 스타일은 실제 반복이 생길 때 정리한다.
 
