@@ -13,6 +13,7 @@ import { createTestQueryClient } from "@/tests/createTestQueryClient.ts";
 import { jsonResponse } from "@/tests/jsonResponse.ts";
 import { ProfilePage } from "./ProfilePage.tsx";
 import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
+import { registerProfilePhoto } from "./registerProfilePhoto.ts";
 import type { UpdatedUserProfile, UserProfile } from "./user.type.ts";
 import { orientProfilePhoto } from "./profilePhotoOrientation.ts";
 import { userProfileQueryOptions } from "./userProfileQuery.ts";
@@ -20,6 +21,10 @@ import { updateUserProfile } from "./updateUserProfile.ts";
 
 vi.mock("@/api/apiFetch.ts", () => ({
   apiFetch: vi.fn(),
+}));
+
+vi.mock("./registerProfilePhoto.ts", () => ({
+  registerProfilePhoto: vi.fn(),
 }));
 
 vi.mock("./updateUserProfile.ts", () => ({
@@ -151,25 +156,11 @@ describe("ProfilePage", () => {
   });
 
   describe("photo selection", () => {
-    const uploadUrl = "https://storage.example.test/upload";
     const thumbnailUrl = "https://cdn.example.test/thumbnail.webp";
-    const objectKey = "uploads/1/44444444-4444-4444-8444-444444444444";
 
-    const mockRegistration = (
-      registration = Promise.resolve(
-        jsonResponse({
-          thumbnailUrl,
-          detailUrl: "https://cdn.example.test/detail.webp",
-        }),
-      ),
-    ) => {
-      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response()));
-      vi.mocked(apiFetch).mockImplementation(async (path) => {
-        if (path === "/users/me/profile-image/upload-url")
-          return jsonResponse({ uploadUrl, objectKey });
-        if (path === "/users/me/profile-image") return registration;
-        return profileResponse(baseProfile);
-      });
+    const mockRegistration = (registration = Promise.resolve({ thumbnailUrl })) => {
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
+      vi.mocked(registerProfilePhoto).mockReturnValue(registration);
     };
 
     beforeEach(() => {
@@ -266,24 +257,22 @@ describe("ProfilePage", () => {
       await waitFor(() =>
         expect(decode).toHaveBeenCalledWith(firstPhoto, { imageOrientation: "from-image" }),
       );
-      await user.upload(picker, pngFile("newest.png"));
+      const newestPhoto = pngFile("newest.png");
+      await user.upload(picker, newestPhoto);
       await screen.findByRole("dialog", { name: "Crop profile photo" });
 
       await act(async () => firstDecode.resolve(bitmap));
 
       await user.click(screen.getByRole("button", { name: "Save photo" }));
       await screen.findByAltText("Profile photo");
-      expect(fetch).toHaveBeenCalledWith(
-        uploadUrl,
-        expect.objectContaining({
-          body: expect.objectContaining({ name: "newest.png" }),
-        }),
+      expect(registerProfilePhoto).toHaveBeenCalledWith(
+        expect.objectContaining({ file: newestPhoto }),
       );
     });
     it.each(["logout", "account change", "route exit"])(
       "discards a late registration response after %s",
       async (transition) => {
-        const registration = createDeferred<Response>();
+        const registration = createDeferred<{ thumbnailUrl: string }>();
         mockRegistration(registration.promise);
         vi.stubGlobal(
           "createImageBitmap",
@@ -302,10 +291,8 @@ describe("ProfilePage", () => {
         );
         await user.click(await screen.findByRole("button", { name: "Save photo" }));
 
-        const registerCall = vi
-          .mocked(apiFetch)
-          .mock.calls.find(([path]) => path === "/users/me/profile-image");
-        expect(registerCall?.[1]?.signal?.aborted).toBe(false);
+        const signal = vi.mocked(registerProfilePhoto).mock.lastCall?.[0].signal;
+        expect(signal?.aborted).toBe(false);
         expect(screen.getByRole("button", { name: "Save photo" })).toBeDisabled();
         expect(screen.getByRole("slider", { name: "Zoom" })).toBeDisabled();
 
@@ -318,8 +305,8 @@ describe("ProfilePage", () => {
             });
           }
           if (transition === "route exit") unmount();
-          expect(registerCall?.[1]?.signal?.aborted).toBe(true);
-          registration.resolve(jsonResponse({ thumbnailUrl }));
+          expect(signal?.aborted).toBe(true);
+          registration.resolve({ thumbnailUrl });
         });
 
         expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
@@ -327,15 +314,9 @@ describe("ProfilePage", () => {
       },
     );
 
-    it("clears an in-flight presign even if the same account returns before it resolves", async () => {
-      const signed = createDeferred<Response>();
-      vi.mocked(apiFetch).mockImplementation(async (path) =>
-        path === "/users/me/profile-image/upload-url"
-          ? signed.promise
-          : profileResponse(baseProfile),
-      );
-      const upload = vi.fn();
-      vi.stubGlobal("fetch", upload);
+    it("discards the registration if the same account returns after logout", async () => {
+      const registration = createDeferred<{ thumbnailUrl: string }>();
+      mockRegistration(registration.promise);
       vi.stubGlobal(
         "createImageBitmap",
         vi.fn().mockResolvedValue({
@@ -352,18 +333,16 @@ describe("ProfilePage", () => {
         pngFile("portrait.png"),
       );
       await user.click(await screen.findByRole("button", { name: "Save photo" }));
-      const signedRequest = vi
-        .mocked(apiFetch)
-        .mock.calls.find(([path]) => path.endsWith("/upload-url"));
+      const signal = vi.mocked(registerProfilePhoto).mock.lastCall?.[0].signal;
 
       await act(async () => {
         queryClient.setQueryData<AuthUser | null>(authMeQueryOptions.queryKey, null);
         queryClient.setQueryData<AuthUser>(authMeQueryOptions.queryKey, currentUser);
-        expect(signedRequest?.[1]?.signal?.aborted).toBe(true);
-        signed.resolve(jsonResponse({ uploadUrl, objectKey }));
+        expect(signal?.aborted).toBe(true);
+        registration.resolve({ thumbnailUrl });
       });
 
-      expect(upload).not.toHaveBeenCalled();
+      expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 

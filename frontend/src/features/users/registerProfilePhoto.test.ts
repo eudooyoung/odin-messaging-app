@@ -1,105 +1,251 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@/api/apiFetch.ts";
+import { createDeferred } from "@/tests/createDeferred.ts";
 import { registerProfilePhoto } from "./registerProfilePhoto.ts";
 
-vi.mock("@/api/apiFetch.ts", () => ({ apiFetch: vi.fn() }));
+const apiUrl = vi.hoisted(() => {
+  const url = "http://localhost:3000";
+  vi.stubEnv("VITE_API_URL", url);
+  return url;
+});
 
-const file = new File(["original"], "photo.png", { type: "image/png" });
-const crop = { x: 12, y: 32, width: 128, height: 128 };
-const uploadUrl = "http://127.0.0.1:9000/upload?signature=test";
-const objectKey = "uploads/7/44444444-4444-4444-8444-444444444444";
-const result = {
-  thumbnailUrl: "https://cdn.example.test/thumbnail.webp",
-  detailUrl: "https://cdn.example.test/detail.webp",
-};
+afterAll(() => vi.unstubAllEnvs());
 
-const setup = () => {
-  const controller = new AbortController();
-  const input = { userId: 7, file, crop, signal: controller.signal };
-  const fetchUpload = vi.fn<typeof fetch>().mockResolvedValue(new Response());
-  vi.stubGlobal("fetch", fetchUpload);
-  return { controller, input, fetchUpload };
-};
+const path = "/users/me/profile-image";
+const result = { thumbnailUrl: "https://cdn.example.test/thumbnail.webp?signature=test" };
 
-beforeEach(() => vi.mocked(apiFetch).mockReset());
-afterEach(() => vi.unstubAllGlobals());
+const registrationInput = () => ({
+  file: new File(["original bytes"], "profile.png", { type: "image/png" }),
+  crop: { x: 0, y: 17, width: 128, height: 128 },
+});
+
+function captureUploads() {
+  const uploads: { xhr: XMLHttpRequest; body: FormData }[] = [];
+  vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
+    this: XMLHttpRequest,
+    body,
+  ) {
+    uploads.push({ xhr: this, body: body as FormData });
+    this.upload.dispatchEvent(new ProgressEvent("loadstart"));
+  });
+  return uploads;
+}
+
+function respond(xhr: XMLHttpRequest, status: number, body: unknown = null) {
+  vi.spyOn(xhr, "status", "get").mockReturnValue(status);
+  vi.spyOn(xhr, "response", "get").mockReturnValue(body);
+  xhr.dispatchEvent(new ProgressEvent("load"));
+}
 
 describe("registerProfilePhoto", () => {
-  it("sends the original bytes to the signed URL without cookies and registers the issued key", async () => {
-    const { input, fetchUpload } = setup();
-    vi.mocked(apiFetch)
-      .mockResolvedValueOnce(Response.json({ uploadUrl, objectKey }))
-      .mockImplementationOnce(async () => {
-        expect(fetchUpload).toHaveBeenCalledOnce();
-        return Response.json(result);
-      });
+  it.each([200, 201])(
+    "sends the original image and final crop as multipart and accepts %s",
+    async (status) => {
+      const open = vi.spyOn(XMLHttpRequest.prototype, "open");
+      const headers = vi.spyOn(XMLHttpRequest.prototype, "setRequestHeader");
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("Unexpected Fetch"));
+      const uploads = captureUploads();
+      const input = registrationInput();
+      const registration = registerProfilePhoto(input);
 
-    await expect(registerProfilePhoto(input)).resolves.toEqual(result);
-    expect(apiFetch).toHaveBeenNthCalledWith(1, "/users/me/profile-image/upload-url", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contentType: file.type, size: file.size }),
-      signal: input.signal,
-    });
-    expect(fetchUpload).toHaveBeenCalledWith(uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": file.type },
-      body: file,
-      credentials: "omit",
-      redirect: "error",
-      signal: input.signal,
-    });
-    expect(apiFetch).toHaveBeenNthCalledWith(2, "/users/me/profile-image", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ objectKey, crop }),
-      signal: input.signal,
-    });
+      expect(open).toHaveBeenCalledWith("PUT", `${apiUrl}${path}`);
+      expect(headers).not.toHaveBeenCalled();
+      expect(uploads).toHaveLength(1);
+      expect(uploads[0].xhr.withCredentials).toBe(true);
+      expect(Array.from(uploads[0].body)).toEqual([
+        ["image", input.file],
+        ["cropX", "0"],
+        ["cropY", "17"],
+        ["cropSize", "128"],
+      ]);
+      respond(uploads[0].xhr, status, result);
+
+      await expect(registration).resolves.toEqual(result);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([202, 400, 413, 500])(
+    "surfaces an unsuccessful registration status of %s",
+    async (status) => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("Unexpected Fetch"));
+      const uploads = captureUploads();
+      const registration = registerProfilePhoto(registrationInput());
+      respond(uploads[0].xhr, status, result);
+
+      await expect(registration).rejects.toMatchObject({ status });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(uploads).toHaveLength(1);
+    },
+  );
+
+  it("requires a thumbnail URL on a successful response", async () => {
+    const uploads = captureUploads();
+    const registration = registerProfilePhoto(registrationInput());
+    respond(uploads[0].xhr, 201, {});
+    await expect(registration).rejects.toBeInstanceOf(Error);
   });
 
-  it.each([
-    { stage: "presign", status: 400 },
-    { stage: "presign", status: 401 },
-    { stage: "upload", status: 403 },
-    { stage: "register", status: 404 },
-    { stage: "register", status: 409 },
-    { stage: "register", status: 422 },
-    { stage: "register", status: 500 },
-  ])("stops at HTTP $status from $stage without retrying", async ({ stage, status }) => {
-    const { input, fetchUpload } = setup();
-    const failure = new Response(null, { status });
-    vi.mocked(apiFetch)
-      .mockResolvedValueOnce(
-        stage === "presign" ? failure : Response.json({ uploadUrl, objectKey }),
-      )
-      .mockResolvedValueOnce(failure);
-    if (stage === "upload") fetchUpload.mockResolvedValueOnce(failure);
+  it("exposes progress, body completion and auth refresh before a fresh upload attempt", async () => {
+    const refresh = createDeferred<Response>();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockReturnValue(refresh.promise);
+    const uploads = captureUploads();
+    const onUploadEvent = vi.fn();
+    const registration = registerProfilePhoto({ ...registrationInput(), onUploadEvent });
+    const upload = uploads[0].xhr.upload;
 
-    await expect(registerProfilePhoto(input)).rejects.toMatchObject({ stage, status });
-    expect(apiFetch).toHaveBeenCalledTimes(stage === "register" ? 2 : 1);
-    expect(fetchUpload).toHaveBeenCalledTimes(stage === "presign" ? 0 : 1);
-  });
-
-  it("rejects a URL issued for a different user before sending the file", async () => {
-    const { input, fetchUpload } = setup();
-    vi.mocked(apiFetch).mockResolvedValueOnce(
-      Response.json({ uploadUrl, objectKey: objectKey.replace("uploads/7/", "uploads/8/") }),
+    upload.dispatchEvent(new ProgressEvent("progress", { loaded: 10 }));
+    upload.dispatchEvent(
+      new ProgressEvent("progress", { loaded: 20, total: 80, lengthComputable: true }),
     );
+    upload.dispatchEvent(new ProgressEvent("load"));
+    expect(onUploadEvent.mock.calls.map(([event]) => event)).toEqual([
+      { type: "start" },
+      { type: "progress", loaded: 10, total: 0, lengthComputable: false },
+      { type: "progress", loaded: 20, total: 80, lengthComputable: true },
+      { type: "complete" },
+    ]);
 
-    await expect(registerProfilePhoto(input)).rejects.toMatchObject({ stage: "presign" });
-    expect(fetchUpload).not.toHaveBeenCalled();
-    expect(apiFetch).toHaveBeenCalledOnce();
+    respond(uploads[0].xhr, 401);
+    await vi.waitFor(() => expect(onUploadEvent).toHaveBeenLastCalledWith({ type: "refresh" }));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${apiUrl}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    });
+    expect(uploads).toHaveLength(1);
+
+    refresh.resolve(new Response(null, { status: 204 }));
+    await vi.waitFor(() => expect(uploads).toHaveLength(2));
+    expect(onUploadEvent).toHaveBeenLastCalledWith({ type: "start" });
+    expect(Array.from(uploads[1].body)).toEqual(Array.from(uploads[0].body));
+    respond(uploads[1].xhr, 201, result);
+    await expect(registration).resolves.toEqual(result);
   });
 
-  it("does not register if cancellation races with a successful S3 response", async () => {
-    const { input, controller, fetchUpload } = setup();
-    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ uploadUrl, objectKey }));
-    fetchUpload.mockImplementationOnce(async () => {
-      controller.abort();
-      return new Response();
+  it.each([401, 503])(
+    "surfaces refresh failure %s without replaying the upload",
+    async (status) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status }));
+      const uploads = captureUploads();
+      const registration = registerProfilePhoto(registrationInput());
+      respond(uploads[0].xhr, 401);
+
+      await expect(registration).rejects.toMatchObject({ status });
+      expect(uploads).toHaveLength(1);
+    },
+  );
+
+  it("returns the retry's 401 after one successful refresh", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const uploads = captureUploads();
+    const registration = registerProfilePhoto(registrationInput());
+    respond(uploads[0].xhr, 401);
+    await vi.waitFor(() => expect(uploads).toHaveLength(2));
+    respond(uploads[1].xhr, 401);
+
+    await expect(registration).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(uploads).toHaveLength(2);
+  });
+
+  it("shares one simultaneous refresh with a Fetch request", async () => {
+    const refresh = createDeferred<Response>();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const uploads = captureUploads();
+    const onUploadEvent = vi.fn();
+    const request = apiFetch("/auth/me");
+    const registration = registerProfilePhoto({ ...registrationInput(), onUploadEvent });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    respond(uploads[0].xhr, 401);
+    await vi.waitFor(() => expect(onUploadEvent).toHaveBeenLastCalledWith({ type: "refresh" }));
+    refresh.resolve(new Response(null, { status: 204 }));
+    await vi.waitFor(() => expect(uploads).toHaveLength(2));
+    respond(uploads[1].xhr, 200, result);
+
+    await expect(request).resolves.toMatchObject({ status: 200 });
+    await expect(registration).resolves.toEqual(result);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `${apiUrl}/auth/me`,
+      `${apiUrl}/auth/refresh`,
+      `${apiUrl}/auth/me`,
+    ]);
+  });
+
+  it("stops waiting for refresh immediately on abort and lets other requests recover", async () => {
+    const controller = new AbortController();
+    const reason = new DOMException("Deadline reached", "TimeoutError");
+    const refresh = createDeferred<Response>();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const request = apiFetch("/auth/me");
+    const uploads = captureUploads();
+    const onUploadEvent = vi.fn();
+    const registration = registerProfilePhoto({
+      ...registrationInput(),
+      signal: controller.signal,
+      onUploadEvent,
+    });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    respond(uploads[0].xhr, 401);
+    await vi.waitFor(() => expect(onUploadEvent).toHaveBeenLastCalledWith({ type: "refresh" }));
+
+    controller.abort(reason);
+    await expect(registration).rejects.toBe(reason);
+    refresh.resolve(new Response(null, { status: 204 }));
+    await expect(request).resolves.toMatchObject({ status: 200 });
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("does not upload if already aborted", async () => {
+    const uploads = captureUploads();
+    await expect(
+      registerProfilePhoto({ ...registrationInput(), signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(uploads).toHaveLength(0);
+  });
+
+  it("aborts the active upload and preserves the abort reason", async () => {
+    const controller = new AbortController();
+    const uploads = captureUploads();
+    const abort = vi.spyOn(XMLHttpRequest.prototype, "abort").mockImplementation(function (
+      this: XMLHttpRequest,
+    ) {
+      this.dispatchEvent(new ProgressEvent("abort"));
+    });
+    const registration = registerProfilePhoto({
+      ...registrationInput(),
+      signal: controller.signal,
     });
 
-    await expect(registerProfilePhoto(input)).rejects.toMatchObject({ name: "AbortError" });
-    expect(apiFetch).toHaveBeenCalledOnce();
+    controller.abort();
+    await expect(registration).rejects.toBe(controller.signal.reason);
+    expect(abort.mock.contexts).toEqual([uploads[0].xhr]);
+  });
+
+  it("rejects a network error without refreshing or retrying", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected Fetch"));
+    const uploads = captureUploads();
+    const registration = registerProfilePhoto(registrationInput());
+    uploads[0].xhr.dispatchEvent(new ProgressEvent("error"));
+
+    await expect(registration).rejects.toBeInstanceOf(TypeError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(uploads).toHaveLength(1);
   });
 });

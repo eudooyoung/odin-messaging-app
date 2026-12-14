@@ -99,7 +99,6 @@ export function ProfilePhotoPicker({ userId }: { userId: number }) {
     setIsRegistering(true);
     try {
       const image = await registerProfilePhoto({
-        userId,
         file: editor.file,
         crop,
         signal: controller.signal,

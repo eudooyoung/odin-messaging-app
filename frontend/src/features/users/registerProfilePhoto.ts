@@ -1,77 +1,44 @@
 import { z } from "zod";
-import { apiFetch } from "@/api/apiFetch.ts";
+import { apiUpload, type UploadEvent } from "@/api/apiUpload.ts";
 import { UserFacingError } from "@/api/UserFacingError.ts";
 import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 
-const profileImagePath = "/users/me/profile-image";
-const headers = { "Content-Type": "application/json" };
+const registeredImageSchema = z.object({ thumbnailUrl: z.url({ protocol: /^https?$/ }) });
 
-const httpUrl = z.url({ protocol: /^https?$/ });
-const signedUploadSchema = z.object({ uploadUrl: httpUrl, objectKey: z.string() });
-const registeredImageSchema = z.object({ thumbnailUrl: httpUrl, detailUrl: httpUrl });
+export class ProfileImageRegistrationError extends UserFacingError {
+  readonly status: number;
 
-const stageMessages = {
-  presign: "Could not prepare the photo upload.",
-  upload: "Could not upload the photo.",
-  register: "Could not register the photo.",
-};
-
-class ProfileImageRegistrationError extends UserFacingError {
-  readonly stage: keyof typeof stageMessages;
-  readonly status: number | undefined;
-
-  constructor(stage: keyof typeof stageMessages, status?: number) {
-    super(stageMessages[stage]);
-    this.stage = stage;
+  constructor(status: number) {
+    super("Could not register the photo.");
     this.status = status;
   }
 }
 
 type Input = {
-  userId: number;
   file: File;
   crop: ProfilePhotoCrop;
-  signal: AbortSignal;
+  signal?: AbortSignal;
+  onUploadEvent?: (event: UploadEvent) => void;
 };
 
-export async function registerProfilePhoto({ userId, file, crop, signal }: Input) {
-  signal.throwIfAborted();
-  const signedResponse = await apiFetch(`${profileImagePath}/upload-url`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ contentType: file.type, size: file.size }),
-    signal,
-  });
-  signal.throwIfAborted();
-  if (!signedResponse.ok) throw new ProfileImageRegistrationError("presign", signedResponse.status);
+export async function registerProfilePhoto({ file, crop, signal, onUploadEvent }: Input) {
+  const body = new FormData();
+  body.append("image", file);
+  body.append("cropX", String(crop.x));
+  body.append("cropY", String(crop.y));
+  body.append("cropSize", String(crop.width));
 
-  const { uploadUrl, objectKey } = signedUploadSchema.parse(await signedResponse.json());
-  // A cookie refresh or account change can occur before the updated identity reaches the auth query.
-  if (!objectKey.startsWith(`uploads/${userId}/`))
-    throw new ProfileImageRegistrationError("presign");
-
-  signal.throwIfAborted();
-  const uploaded = await fetch(uploadUrl, {
+  const response = await apiUpload("/users/me/profile-image", {
     method: "PUT",
-    headers: { "Content-Type": file.type },
-    body: file,
-    credentials: "omit",
-    redirect: "error",
+    body,
     signal,
+    onUploadEvent,
   });
-  signal.throwIfAborted();
-  if (!uploaded.ok) throw new ProfileImageRegistrationError("upload", uploaded.status);
+  if (response.status !== 200 && response.status !== 201) {
+    throw new ProfileImageRegistrationError(response.status);
+  }
 
-  const registered = await apiFetch(profileImagePath, {
-    method: "PUT",
-    headers,
-    body: JSON.stringify({ objectKey, crop }),
-    signal,
-  });
-  signal.throwIfAborted();
-  if (!registered.ok) throw new ProfileImageRegistrationError("register", registered.status);
-
-  const image = registeredImageSchema.parse(await registered.json());
-  signal.throwIfAborted();
+  const image = registeredImageSchema.parse(await response.json());
+  signal?.throwIfAborted();
   return image;
 }
