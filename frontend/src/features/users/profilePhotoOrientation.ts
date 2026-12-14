@@ -30,6 +30,7 @@ export function orientProfilePhoto(bitmap: ImageBitmap, orientation = 1): Profil
 export function normalizeWebpOrientation(bytes: ArrayBuffer): number {
   if (bytes.byteLength < 12) return 1;
   const view = new DataView(bytes);
+  if (view.getUint32(0) !== 0x52494646 || view.getUint32(8) !== 0x57454250) return 1; // RIFF / WEBP
   const riffEnd = Math.min(view.byteLength, 8 + view.getUint32(4, true));
 
   for (let chunk = 12; chunk + 8 <= riffEnd;) {

@@ -50,23 +50,26 @@ describe("normalizeWebpOrientation", () => {
   });
 });
 
-it("decodes a neutral WebP copy and preserves the original file bytes for registration", async () => {
-  const original = webpWithExif(6, true, false);
-  const file = new File([original], "portrait.webp", { type: "image/webp" });
-  const decode = vi.fn<(blob: Blob) => Promise<ImageBitmap>>().mockResolvedValue({
-    width: 600,
-    height: 400,
-  } as ImageBitmap);
-  vi.stubGlobal("createImageBitmap", decode);
+it.each(["image/webp", "image/jpeg"])(
+  "decodes a neutral WebP copy and preserves the original bytes for MIME %s",
+  async (type) => {
+    const original = webpWithExif(6, true, false);
+    const file = new File([original], "portrait.webp", { type });
+    const decode = vi.fn<(blob: Blob) => Promise<ImageBitmap>>().mockResolvedValue({
+      width: 600,
+      height: 400,
+    } as ImageBitmap);
+    vi.stubGlobal("createImageBitmap", decode);
 
-  try {
-    const photo = await validateProfilePhoto(file);
+    try {
+      const photo = await validateProfilePhoto(file);
 
-    expect(photo).toMatchObject({ image: { width: 400, height: 600 } });
-    const [source] = decode.mock.calls[0];
-    expect(new Uint8Array(await source.arrayBuffer())).toEqual(webpWithExif(1, true, false));
-    expect(new Uint8Array(await file.arrayBuffer())).toEqual(original);
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
+      expect(photo).toMatchObject({ image: { width: 400, height: 600 } });
+      const [source] = decode.mock.calls[0];
+      expect(new Uint8Array(await source.arrayBuffer())).toEqual(webpWithExif(1, true, false));
+      expect(new Uint8Array(await file.arrayBuffer())).toEqual(original);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
