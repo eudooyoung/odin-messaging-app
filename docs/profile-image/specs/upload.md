@@ -35,12 +35,13 @@ class Upload primary
 - **Request**
   - Content-Type: `multipart/form-data`
   - Body
-    | Field | Type | Required | Constraints |
-    | -------- | ------- | :------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | image | `binary` | Y | <ul><li>형식: `["jpeg", "png", "webp"].includes(format)`</li><li>애니메이션 미지원</li><li>용량: `file.size <= 5 * 1024 ** 2`</li><li>픽셀 수: `width * height <= 25_000_000`</li></ul> |
-    | cropX | `integer` | Y | `>= 0` |
-    | cropY | `integer` | Y | `>= 0` |
-    | cropSize | `integer` | Y | `>= 1` |
+
+    | Field    | Type      | Required | Constraints                                                                                                                               |
+    | -------- | --------- | :------: | ----------------------------------------------------------------------------------------------------------------------------------------- |
+    | image    | `binary`  |    Y     | <ul><li>형식: JPEG, PNG, WebP</li><li>애니메이션 미지원</li><li>용량: `≤ 5 MiB`</li><li>픽셀 수: `width * height <= 25_000_000`</li></ul> |
+    | cropX    | `integer` |    Y     | `>= 0`                                                                                                                                    |
+    | cropY    | `integer` |    Y     | `>= 0`                                                                                                                                    |
+    | cropSize | `integer` |    Y     | `>= 1`                                                                                                                                    |
 
 - **Response**
   - Status
@@ -68,23 +69,13 @@ class Upload primary
   - 각 필드는 한 번만 전송
   - 크롭 좌표는 EXIF 방향 보정된 원본 이미지 기준의 픽셀 단위 정수
   - 크롭 영역은 이미지 범위 이내여야 함
-  - `thumbnailUrl` 유효기간: 24시간
-  - 만료 시각은 별도 응답 필드로 제공하지 않음
+  - `thumbnailUrl` 유효기간: 발급 시점부터 24시간
 
 ## 백엔드
 
 ### 워크플로우
 
 - **기본 흐름**
-<!-- `1` - 이미지 등록 요청 수신
- `2` - 사용자 인증
- `3` - multipart 요청 파싱
- `4` - 요청 데이터 검증
- `5` - 이미지 검증·가공
- `6` - S3에 썸네일·상세 이미지 저장
- `7` - DB에 이미지 공통 키 저장
- `8` - 썸네일 CloudFront Signed URL 발급
- `9` - 최초 등록은 `201 Created`, 교체는 `200 OK` 응답 -->
 
 ```mermaid
 ---
@@ -133,9 +124,9 @@ sequenceDiagram
   - 다중 프레임 APNG 및 애니메이션 WebP 검증(단일 프레임 APNG는 허용)
   - 전체 이미지 디코딩 전에 픽셀 수 제한 적용
 - **이미지 가공**
-  - 썸네일 크기(px): `width = height = 128`
+  - 썸네일 크기: `128 × 128 px`
   - 썸네일 크롭: EXIF 방향 보정(회전 및 반전) 후 크롭 적용
-  - 상세 이미지: 원본 비율을 유지하며 축소 비율 적용(`scale = Math.min(1, 2048 / Math.max(width, height))`)
+  - 상세 이미지: 원본 비율을 유지하며 긴 변을 최대 2048px로 제한(원본보다 확대하지 않음)
   - 출력 형식: WebP
   - 메타데이터: EXIF 방향 보정 후 불필요한 메타데이터 제거
 - **등록 일관성**
@@ -152,6 +143,8 @@ sequenceDiagram
   - 보상 삭제는 해당 요청의 객체로 제한
   - 미참조 객체의 잔존 허용
   - 원본 이미지 저장하지 않음
+- **Signed URL 캐싱**
+  - 등록 시 발급한 썸네일 Signed URL도 조회와 동일한 캐시에 저장([조회 명세의 백엔드 정책](read.md#정책) 참조)
 - **오류 처리**
   - 예외 발생 시 이후 기본 흐름 중단
   - 예상하지 못한 내부 오류는 500 반환
@@ -164,6 +157,7 @@ sequenceDiagram
   - 이미지 검증·가공: Sharp(픽셀 수 제한은 limitInputPixels 사용)
   - S3 객체 저장·삭제: AWS SDK
   - DB 갱신: Prisma
+  - Signed URL 발급: `@aws-sdk/cloudfront-signer`
 
 ## 프론트엔드
 
@@ -172,18 +166,6 @@ sequenceDiagram
 ### 워크플로우
 
 - **기본 흐름**
-  <!-- `1` - 아바타 클릭 이벤트 수신
-  `2` - 이미지 선택창 표시
-  `3` - 이미지 선택 이벤트 수신
-  `4` - 이미지 사전 검증
-  `5` - 크롭 모달 표시
-  `6` - 등록 버튼 클릭 이벤트 수신
-  `7` - 크롭 좌표 확정
-  `8` - 등록 진행 상태 전환
-  `9` - 이미지 등록 api 요청
-  `10` - 성공 응답 수신
-  `11` - 크롭 모달 닫기
-  `12` - 프로필 이미지 갱신 -->
 
 ```mermaid
 ---
@@ -242,13 +224,10 @@ sequenceDiagram
   - 최소 크롭 크기(px): `minCropSize = Math.min(width, height, 128)`
   - 최소 크롭 크기 제한은 UI 조작에만 적용
 - **크롭 좌표 변환**
-  - 크롭 크기 반올림 후 산출한 좌상단 좌표를 x, y로 사용(단위: px)
-
-    ```ts
-    cropSize = Math.round(size);
-    cropX = Math.max(0, Math.min(width - cropSize, Math.round(x)));
-    cropY = Math.max(0, Math.min(height - cropSize, Math.round(y)));
-    ```
+  - 크롭 크기와 좌상단 좌표를 정수로 반올림(단위: px)
+  - 반올림된 크롭 크기를 기준으로 원본 이미지의 경계를 벗어나지 않도록 좌표 보정
+    - `0 <= cropX <= width - cropSize`
+    - `0 <= cropY <= height - cropSize`
 
 - **등록 진행 상태**
   - 등록 진행 중 크롭 모달 유지 및 크롭 조작·버튼 비활성화
@@ -257,7 +236,7 @@ sequenceDiagram
   - 업로드 중 등록 버튼에 원형 진행률 표시기와 `Uploading...` 표시(숫자 백분율 미표시)
   - 진행률 계산 불가 시 회전 스피너와 `Uploading...` 표시
   - 업로드 완료 이벤트 수신 후 서버 응답 수신 전까지 회전 스피너와 `Uploading...` 표시
-  - 등록 완료 조건: `[200, 201].includes(status)`
+  - 등록 완료 조건: `200` 또는 `201`
 - **실패 복구 및 재요청**
   - 타임아웃은 인증 갱신 및 재시도 포함 총 60초
   - 인증 갱신 중 타임아웃 발생 시 등록 과정 종료
