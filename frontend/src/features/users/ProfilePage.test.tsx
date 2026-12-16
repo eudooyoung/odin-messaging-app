@@ -194,11 +194,76 @@ describe("ProfilePage", () => {
     const pngFile = (name: string) =>
       new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], name, { type: "image/png" });
 
+    it("offers registration for an empty avatar and closes without selecting", async () => {
+      mockRegistration();
+      const user = userEvent.setup();
+      renderProfilePage(queryClient);
+      const trigger = await screen.findByRole("button", { name: "Profile photo" });
+
+      await user.click(trigger);
+
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: "Add profile photo" })).toHaveFocus();
+      expect(screen.queryByRole("button", { name: "View full photo" })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Remove profile photo" }),
+      ).not.toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(trigger).toHaveFocus();
+      expect(screen.queryByRole("button", { name: "Add profile photo" })).not.toBeInTheDocument();
+    });
+
+    it("opens the existing file picker for replacement and closes the menu", async () => {
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse({ ...baseProfile, thumbnailUrl }));
+      const user = userEvent.setup();
+      const { container } = renderProfilePage(queryClient);
+      const trigger = await screen.findByRole("button", { name: "Profile photo" });
+      const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const openPicker = vi.spyOn(input, "click");
+
+      await user.click(trigger);
+      expect(screen.getByRole("button", { name: "View full photo" })).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Change profile photo" }));
+
+      expect(openPicker).toHaveBeenCalledOnce();
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("sends the removal request and keeps the existing thumbnail on 404", async () => {
+      const currentProfile = { ...baseProfile, thumbnailUrl };
+      const removal = createDeferred<Response>();
+      vi.mocked(apiFetch).mockImplementation((path) =>
+        path === "/users/me/profile-image"
+          ? removal.promise
+          : Promise.resolve(profileResponse(currentProfile)),
+      );
+      const user = userEvent.setup();
+      renderProfilePage(queryClient);
+      const trigger = await screen.findByRole("button", { name: "Profile photo" });
+
+      await user.click(trigger);
+      await user.click(screen.getByRole("button", { name: "Remove profile photo" }));
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(apiFetch).toHaveBeenCalledWith("/users/me/profile-image", {
+        method: "DELETE",
+        signal: expect.any(AbortSignal),
+      });
+
+      await act(async () => removal.resolve(new Response(null, { status: 404 })));
+
+      expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual(currentProfile);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("reports an invalid format below the photo action without saving the profile", async () => {
       vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));
       const user = userEvent.setup({ applyAccept: false });
       const { container } = renderProfilePage(queryClient);
-      const photoButton = await screen.findByRole("button", { name: "Add profile photo" });
+      const photoButton = await screen.findByRole("button", { name: "Profile photo" });
       const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
 
       await user.upload(picker, new File(["gif"], "profile.gif", { type: "image/gif" }));
@@ -224,7 +289,7 @@ describe("ProfilePage", () => {
 
       fireEvent.error(thumbnail);
       expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Change profile photo" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Profile photo" })).toBeVisible();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(queryClient.getQueryData(profileQueryKey)).toEqual({ ...baseProfile, thumbnailUrl });
       expect(updateUserProfile).not.toHaveBeenCalled();
@@ -300,7 +365,7 @@ describe("ProfilePage", () => {
       mockRegistration();
       const user = userEvent.setup();
       const { container } = renderProfilePage(queryClient);
-      await screen.findByRole("button", { name: "Add profile photo" });
+      await screen.findByRole("button", { name: "Profile photo" });
       const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
 
       const firstPhoto = pngFile("first.png");
@@ -335,7 +400,7 @@ describe("ProfilePage", () => {
         );
         const user = userEvent.setup();
         const { container, unmount } = renderProfilePage(queryClient);
-        await screen.findByRole("button", { name: "Add profile photo" });
+        await screen.findByRole("button", { name: "Profile photo" });
         await user.upload(
           container.querySelector<HTMLInputElement>('input[type="file"]')!,
           pngFile("portrait.png"),
@@ -381,7 +446,7 @@ describe("ProfilePage", () => {
       );
       const user = userEvent.setup();
       const { container } = renderProfilePage(queryClient);
-      await screen.findByRole("button", { name: "Add profile photo" });
+      await screen.findByRole("button", { name: "Profile photo" });
       await user.upload(
         container.querySelector<HTMLInputElement>('input[type="file"]')!,
         pngFile("portrait.png"),
@@ -406,7 +471,7 @@ describe("ProfilePage", () => {
       const user = userEvent.setup();
       const file = pngFile("portrait.png");
       const { container, unmount } = renderProfilePage(queryClient, observer);
-      await screen.findByRole("button", { name: "Add profile photo" });
+      await screen.findByRole("button", { name: "Profile photo" });
       await user.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, file);
       const dialog = await screen.findByRole("dialog", { name: "Crop profile photo" });
       return { user, file, bitmap, dialog, unmount };
@@ -576,7 +641,7 @@ describe("ProfilePage", () => {
       );
       const user = userEvent.setup();
       const { container } = renderProfilePage(queryClient);
-      await screen.findByRole("button", { name: "Add profile photo" });
+      await screen.findByRole("button", { name: "Profile photo" });
       const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
       const photo = pngFile("small.png");
 
@@ -619,7 +684,7 @@ describe("ProfilePage", () => {
       );
       expect(screen.getByRole("textbox", { name: "Bio" })).toHaveValue("Hello from my profile.");
       expect(screen.queryByRole("textbox", { name: "Profile image" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Profile photo" })).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Profile ID" })).toHaveValue(baseProfile.handle);
     });
 
@@ -637,7 +702,7 @@ describe("ProfilePage", () => {
         "Current User",
       );
       expect(screen.getByRole("textbox", { name: "Bio" })).toHaveValue("");
-      expect(screen.getByRole("button", { name: "Add profile photo" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Profile photo" })).toBeInTheDocument();
     });
 
     it("preserves unsaved form values after a profile refetch updates the query data", async () => {

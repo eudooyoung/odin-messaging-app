@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
-import { Avatar } from "@/components/Avatar.tsx";
 import { UserFacingErrorMessage } from "@/components/UserFacingErrorMessage.tsx";
 import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
 import type { AuthUser } from "@/features/auth/auth.type.ts";
 import { conversationsQueryOptions } from "@/features/conversations/conversationsQuery.ts";
 import { createConversation } from "@/features/conversations/createConversation.ts";
+import { ProfilePhoto } from "./ProfilePhoto.tsx";
 import { USER_PROFILE_QUERY_ERROR_MESSAGE, userProfileQueryOptions } from "./userProfileQuery.ts";
 
 export function UserProfilePage() {
@@ -82,7 +82,8 @@ export function UserProfilePage() {
           <div className="mx-auto w-full max-w-2xl px-4 py-8 md:px-8 md:py-10">
             <div className="flex flex-col gap-6 rounded-lg border border-primary-200 bg-primary-50 p-4 md:p-6">
               <div className="flex min-w-0 items-center gap-5">
-                <Avatar
+                <ProfilePhoto
+                  ownerId={isCurrentUserProfile ? profile.id : undefined}
                   size={80}
                   thumbnailUrl={profile.thumbnailUrl}
                   alt={`${profile.displayName} profile`}

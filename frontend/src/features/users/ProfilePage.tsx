@@ -9,7 +9,7 @@ import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
 import type { AuthUser } from "@/features/auth/auth.type.ts";
 import type { UpdatedUserProfile, UserProfile } from "./user.type.ts";
 import { USER_PROFILE_QUERY_ERROR_MESSAGE, userProfileQueryOptions } from "./userProfileQuery.ts";
-import { ProfilePhotoPicker } from "./ProfilePhotoPicker.tsx";
+import { ProfilePhoto } from "./ProfilePhoto.tsx";
 import { updateUserProfile } from "./updateUserProfile.ts";
 
 const profileSchema = z.object({
@@ -176,9 +176,11 @@ export function ProfilePage() {
             onSubmit={handleSubmit((input) => updateProfileMutation.mutate(input))}
           >
             {currentUser && currentUser.id === profile?.id && (
-              <ProfilePhotoPicker
+              <ProfilePhoto
                 key={currentUser.id}
-                userId={currentUser.id}
+                ownerId={currentUser.id}
+                size={72}
+                alt="Profile photo"
                 thumbnailUrl={profile.thumbnailUrl}
               />
             )}
