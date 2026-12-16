@@ -179,6 +179,7 @@ export function ProfilePage() {
               <ProfilePhoto
                 key={currentUser.id}
                 ownerId={currentUser.id}
+                handle={profile.handle}
                 size={72}
                 alt="Profile photo"
                 thumbnailUrl={profile.thumbnailUrl}

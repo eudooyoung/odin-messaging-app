@@ -32,7 +32,7 @@ export function ProfilePhotoPicker({
   thumbnailUrl: string | null;
   size: 72 | 80;
   alt: string;
-  onViewPhoto?: () => void;
+  onViewPhoto: () => void;
 }) {
   const queryClient = useQueryClient();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -292,7 +292,7 @@ export function ProfilePhotoPicker({
                   className={actionClass}
                   onClick={() => {
                     closeMenu();
-                    onViewPhoto?.();
+                    onViewPhoto();
                   }}
                 >
                   <PhotoActionIcon action="view" />

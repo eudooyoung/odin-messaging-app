@@ -5,6 +5,7 @@ const dimensions = {
   40: "size-10",
   72: "size-18",
   80: "size-20",
+  96: "size-24",
 };
 
 type AvatarProps = {

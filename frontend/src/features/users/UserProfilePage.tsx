@@ -84,6 +84,7 @@ export function UserProfilePage() {
               <div className="flex min-w-0 items-center gap-5">
                 <ProfilePhoto
                   ownerId={isCurrentUserProfile ? profile.id : undefined}
+                  handle={profile.handle}
                   size={80}
                   thumbnailUrl={profile.thumbnailUrl}
                   alt={`${profile.displayName} profile`}
