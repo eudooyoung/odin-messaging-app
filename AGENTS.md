@@ -5,7 +5,7 @@
 ## 작업 범위와 판단
 
 - 작업 범위를 frontend, backend 또는 둘 모두로 좁힌다. 루트 지침과 관련 하위 지침을 함께 읽고, 작업에 필요한 명세와 상태 문서만 연다.
-- 사용자의 명시적 지시, 관련 하위 지침, 루트 지침, 기존 코드 관례 순으로 작업한다. 합의된 요구사항과 설계 결정은 유지하며, 현재 PLAN·SPEC의 계약과 기존 구현 또는 STATUS의 기록이 다를 경우 PLAN·SPEC을 구현 목표로 삼고 차이를 보고한다.
+- 사용자의 명시적 지시, 관련 하위 지침, 루트 지침, 기존 코드 관례 순으로 작업한다. 합의된 요구사항과 설계 결정은 유지하며, 현재 PLAN·SPEC의 계약과 기존 구현 또는 HANDOFF의 기록이 다를 경우 PLAN·SPEC을 구현 목표로 삼고 차이를 보고한다.
 - 제품 요구사항, 외부 API·이벤트 계약, 데이터 모델, 아키텍처의 주요 결정을 새로 내려야 하면 선택지와 영향을 설명하고 사용자에게 판단을 요청한다. 합의가 끝난 범위의 구현·테스트·문서 정리는 자율적으로 진행한다.
 - 기존 구조와 로직을 재사용한다. 사용자가 위임한 작업 단계에 한정하고, 후속 단계의 구현을 선행하지 않는다. 기능 변경과 무관한 리팩토링·추상화·의존성 추가를 피한다.
 
@@ -36,7 +36,7 @@
   - **Improvement**: 개선 가치가 있으나 완료를 차단하지 않음
   - **Observation**: 인지할 사항이나 현재 수정할 실익이 부족함
 - 실제 재현, 모의 검증, 이론적 가능성을 구분한다. 발생 빈도를 확인하지 못했으면 추정임을 명시한다.
-- Blocker를 해결하고 수정된 부분과 영향 범위만 재검증한다. 이월 사항은 STATUS에 기록한다.
+- Blocker를 해결하고 수정된 부분과 영향 범위만 재검증한다. 이월 사항은 로컬 HANDOFF에 기록한다.
 - 최종 완료 가능 여부와 판단 근거를 보고한다.
 
 ## Git 관리
@@ -52,12 +52,12 @@
 | [PLAN.md](docs/PLAN.md) | 제품 의도, 공통 요구사항, 주요 설계·계약, 장기 로드맵의 기준이다. 사용자가 직접 관리한다. |
 | [profile-image/PLAN.md](docs/profile-image/PLAN.md) | S3 프로필 이미지 기능의 목표, 요구사항, 개괄 설계와 작업 단계를 다룬다. 사용자가 직접 관리한다. |
 | [profile-image/specs/upload.md](docs/profile-image/specs/upload.md) | 프로필 이미지 등록의 API 계약, 세부 정책과 미결 사항을 다룬다. 조회·교체·삭제의 상세 명세는 같은 specs 디렉터리에 기능별로 관리한다. 구현에 필요한 계약을 사용자와 합의하여 구체화한다. |
-| [STATUS.md](docs/STATUS.md) | AI가 관리하는 현재 작업 스냅샷이다. 완료된 범위, 다음 시작점, 최신 검증과 한계, 이월 이슈를 기록한다. 단계·검증 상태가 바뀌거나 세션을 인계할 때 낡은 내용을 교체한다. |
-| [INFRA.md](docs/INFRA.md) | AI가 관리하는 실제 운영 구성과 환경별 운영 절차다. 설정이나 확인 상태가 바뀌면 갱신하고 세션별 테스트 이력은 STATUS에 둔다. |
+| `docs/HANDOFF.md` (로컬, Git 추적 제외) | 현재 작업의 단기 문맥, 다음 시작점, 유효한 검증 한계와 이월 사항을 관리한다. 확정된 명세나 완료 작업의 상세 이력을 중복 기록하지 않는다. |
+| [INFRA.md](docs/INFRA.md) | AI가 관리하는 실제 운영 구성과 환경별 운영 절차다. 설정이나 확인 상태가 바뀌면 갱신한다. |
 | [README.md](README.md) | AI가 관리하는 프로젝트 소개, 아키텍처 개요, 로컬 실행 가이드와 문서 입구다. 독자가 따라야 할 절차나 문서의 위치가 바뀌면 갱신한다. |
 | 루트·하위 AGENTS.md | AI 작업 지침이다. 공통 규칙은 루트에, 영역별 구현·테스트 규칙은 하위에 둔다. 작업 방식이 바뀌면 관련 지침의 중복과 충돌을 함께 정리한다. |
 
-- PLAN 계열 문서는 사용자가 직접 관리한다. AI는 해당 작업을 완료하고 검증한 뒤 해당 작업의 체크박스만 갱신한다. 그 외 내용은 사용자가 명시적으로 수정을 요청하지 않는 한 변경하지 않는다. 작업 결과와 상세 진행 상태는 STATUS에 기록한다.
+- PLAN 계열 문서는 사용자가 직접 관리한다. AI는 해당 작업을 완료하고 검증한 뒤 해당 작업의 체크박스만 갱신한다. 그 외 내용은 사용자가 명시적으로 수정을 요청하지 않는 한 변경하지 않는다. 후속 작업에 필요한 단기 문맥과 검증 한계는 로컬 HANDOFF에 기록한다.
 - 하나의 사실은 담당 문서에서 관리하고 다른 문서에서는 링크로 연결한다. 기능별 상세 계약은 별도 SPEC 문서가 있으면 그곳에서 관리하고, 없으면 해당 계획 문서에서 관리한다. 코드에서 바로 확인할 수 있는 파일 목록, 의존성, 세부 흐름과 테스트 절차는 필요한 설명만 남긴다.
 - AI는 운영·상태·안내·작업 지침을 자율적으로 작성하고 갱신·통합·정리한다. 오래된 내용을 교체하고 역할이 겹치는 문서는 통합한다. 합의된 정책을 발견하면 기준 문서로 옮길 수 있으며 의미를 바꾸는 결정은 사용자에게 맡긴다.
 
@@ -67,7 +67,7 @@ Graft 인덱스는 AI가 로컬 캐시로 관리하고, 호출 관계가 부족�
 
 ## Graft — repo context graph
 
-This repo is indexed in `graft/`: small linked markdown nodes that explain each
+This repo is indexed in `.trail/cache/`: small linked markdown nodes that explain each
 system and carry exact file:line spans, kept in sync with the code through git.
 
 For ANY task here — understanding how something works, finding where code lives,
@@ -92,7 +92,7 @@ hotspots), no LLM, no key.
   Add `--direction out` for what it calls, or `--depth N` to walk
   transitively for the full blast radius. For structural questions, skip
   ranking and use this directly.
-- Or browse: `graft/INDEX.md` lists every node; follow the links.
+- Or browse: `.trail/cache/INDEX.md` lists every node; follow the links.
 - Monorepos and folders of multiple repos rank fairly across sub-projects —
   hits carry `[scope/]` labels naming which one they're from. Narrow with
   `graft ask "<task>" --in <scope>/` once you know where you're working.
@@ -102,7 +102,7 @@ range before finalizing. Only open source files when a node genuinely lacks a
 needed detail, and then at the exact file:line the node points to — never
 re-read whole files.
 
-After big code changes, refresh the graph with `graft build` (deterministic,
-no API key, $0).
+After big code changes, refresh the graph with `graft --dir .trail/cache build`
+(deterministic, no API key, $0).
 
 <!-- graft:end -->

@@ -94,7 +94,6 @@ npm run dev
 - [제품 범위와 주요 계약](docs/PLAN.md)
 - [S3 프로필 이미지 계획](docs/profile-image/PLAN.md)
 - [S3 프로필 이미지 등록 명세](docs/profile-image/specs/upload.md)
-- [현재 작업과 최신 검증](docs/STATUS.md)
 - [배포 및 인프라 운영](docs/INFRA.md)
 
 ## Third-party assets

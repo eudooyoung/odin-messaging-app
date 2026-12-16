@@ -1,6 +1,6 @@
 # Messaging App — Project Plan
 
-제품 의도와 공통 계약의 기준 문서다. MVP 이후 S3 프로필 이미지 기능의 계획은 [profile-image/PLAN.md](profile-image/PLAN.md), 상세 계약은 [profile-image/specs/upload.md](profile-image/specs/upload.md)에 있다. 현재 작업 상태와 실제 운영 구성은 [STATUS.md](STATUS.md), [INFRA.md](INFRA.md)를 참고한다.
+제품 의도와 공통 계약의 기준 문서다. MVP 이후 S3 프로필 이미지 기능의 계획은 [profile-image/PLAN.md](profile-image/PLAN.md), 상세 계약은 [profile-image/specs/upload.md](profile-image/specs/upload.md)에 있다. 실제 운영 구성은 [INFRA.md](INFRA.md)를 참고한다.
 
 ## 1. 프로젝트 목표 / MVP 범위
 
