@@ -59,7 +59,7 @@
     - [x] 독립 audit
 - [ ] S2. 이미지 조회
   - [ ] Backend
-    - [ ] Signed URL 발급 및 캐시 관리
+    - [x] Signed URL 발급 및 캐시 관리
     - [ ] 상세 이미지 조회 API
     - [ ] 기존 API 썸네일 응답 연동
   - [ ] Frontend
