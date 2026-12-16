@@ -256,7 +256,7 @@ describe("ConversationPage", () => {
         groupStarts: [10, 11, 13],
       },
     ])(
-      "shows one thumbnail per incoming group $situation and none in the header",
+      "decorates the first message of each incoming group $situation and shows no header thumbnail",
       async ({ earlierDate, groupStarts }) => {
         const thumbnailUrl = "https://example.com/other-user.jpg";
         const incoming = [10, 11, 13].map((id) => ({
@@ -290,10 +290,24 @@ describe("ConversationPage", () => {
         const messages = screen.getByRole("region", { name: "Messages" });
         const avatars = within(messages).getAllByAltText("Other User profile");
         expect(avatars).toHaveLength(groupStarts.length);
+        expect(within(messages).getAllByText("Other User", { exact: true })).toHaveLength(
+          groupStarts.length,
+        );
         avatars.forEach((avatar, index) => {
           expect(avatar).toHaveAttribute("src", thumbnailUrl);
-          expect(avatar.closest("li")).toHaveTextContent(`Incoming ${groupStarts[index]}`);
+          const row = within(avatar.closest("li")!);
+          expect(row.getByText("Other User", { exact: true })).toBeInTheDocument();
+          expect(
+            row.getByText(`Incoming ${groupStarts[index]}`).querySelector("svg"),
+          ).toHaveAttribute("aria-hidden", "true");
         });
+
+        const ownBubble = within(messages).getByText(own.content);
+        expect(ownBubble.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+        expect(ownBubble.closest("li")).not.toHaveTextContent("Current User");
+        if (!earlierDate) {
+          expect(within(messages).getByText("Incoming 11").querySelector("svg")).toBeNull();
+        }
       },
     );
 

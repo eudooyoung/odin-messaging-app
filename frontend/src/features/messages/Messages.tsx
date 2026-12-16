@@ -107,7 +107,7 @@ export function Messages({ conversationId, currentUserId, otherUser }: MessagesP
         </div>
       )}
       <ul
-        className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-6 md:px-8"
+        className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-6 md:px-8"
         style={{ visibility: showMessages ? "visible" : "hidden" }}
       >
         {messages.map((message, index) => {
@@ -120,6 +120,7 @@ export function Messages({ conversationId, currentUserId, otherUser }: MessagesP
           const showIncomingAvatar = otherUser && otherUser.id === message.sender.id;
           const continuesIncomingGroup =
             showIncomingAvatar && !startsNewDay && previousMessage?.sender.id === message.sender.id;
+          const startsIncomingGroup = showIncomingAvatar && !continuesIncomingGroup;
           const nextMessage = messages[index + 1];
           const hasNextInGroup =
             showIncomingAvatar &&
@@ -136,7 +137,7 @@ export function Messages({ conversationId, currentUserId, otherUser }: MessagesP
 
           return (
             <li
-              className={`flex flex-col gap-1 ${continuesIncomingGroup ? "-mt-3" : ""}`}
+              className={`flex flex-col gap-1 ${continuesIncomingGroup ? "-mt-5.5" : ""}`}
               key={message.id}
             >
               {startsNewDay && (
@@ -147,21 +148,35 @@ export function Messages({ conversationId, currentUserId, otherUser }: MessagesP
                 </div>
               )}
               <div
-                className={`relative flex flex-col gap-1 ${isOwnMessage ? "items-end" : "items-start"} ${showIncomingAvatar ? "pl-8" : ""}`}
+                className={`relative flex flex-col gap-0.5 ${isOwnMessage ? "items-end" : "items-start"} ${showIncomingAvatar ? "pl-11" : ""}`}
               >
-                {showIncomingAvatar && !continuesIncomingGroup && (
-                  <span className="absolute top-2.5 left-0">
-                    <Avatar
-                      size={24}
-                      thumbnailUrl={otherUser.thumbnailUrl}
-                      alt={`${otherUser.displayName} profile`}
-                    />
-                  </span>
+                {startsIncomingGroup && (
+                  <>
+                    <span className="absolute top-0 left-0">
+                      <Avatar
+                        size={32}
+                        thumbnailUrl={otherUser.thumbnailUrl}
+                        alt={`${otherUser.displayName} profile`}
+                      />
+                    </span>
+                    <span className="max-w-full truncate pb-0.5 font-heading text-[13px]/4.5 font-semibold text-neutral-700">
+                      {otherUser.displayName}
+                    </span>
+                  </>
                 )}
                 <p
-                  className={`max-w-[75%] rounded-2xl px-4 py-2.5 wrap-anywhere whitespace-pre-wrap ${isOwnMessage ? "bg-primary-600 text-white" : "bg-neutral-100 text-neutral-900"}`}
+                  className={`relative max-w-[75%] rounded-2xl px-4 py-2.5 wrap-anywhere whitespace-pre-wrap ${isOwnMessage ? "bg-primary-600 text-white" : "bg-neutral-100 text-neutral-900"}`}
                 >
                   {message.content}
+                  {(isOwnMessage || startsIncomingGroup) && (
+                    <svg
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute top-[7px] h-[13px] w-3 ${isOwnMessage ? "-right-[7px] -scale-x-100 fill-primary-600" : "-left-[7px] fill-neutral-100"}`}
+                      viewBox="0 0 12 13"
+                    >
+                      <path d="M12 0C9.5 4 6 6.5 1.4 6.5C0.4 6.5 0 7.6 0.9 8.2C3.4 10.3 7.3 12.4 12 13L12 0Z" />
+                    </svg>
+                  )}
                 </p>
                 <time
                   className={hasNextInGroup ? "sr-only" : "text-xs text-neutral-500"}

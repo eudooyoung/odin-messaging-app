@@ -2,6 +2,7 @@ import { useState } from "react";
 
 const dimensions = {
   24: "size-6",
+  32: "size-8",
   40: "size-10",
   72: "size-18",
   80: "size-20",
