@@ -29,12 +29,13 @@ type Options = {
   signal?: AbortSignal | null;
   checkDeadline?: () => void;
   onRefresh?: (refresh: Promise<Response>) => void;
+  onRefreshUnauthorized?: () => void;
 };
 
 export async function withAuthRecovery<T extends { status: number }>(
   path: string,
   send: () => Promise<T>,
-  { signal, checkDeadline, onRefresh }: Options,
+  { signal, checkDeadline, onRefresh, onRefreshUnauthorized }: Options,
 ): Promise<T | Response> {
   const ensureActive = () => {
     checkDeadline?.();
@@ -52,7 +53,12 @@ export async function withAuthRecovery<T extends { status: number }>(
   const refresh = await waitForRefresh(sharedRefresh, signal);
   ensureActive();
 
-  if (!refresh.ok) return refresh.status === 401 ? response : refresh;
+  if (refresh.status === 401) {
+    onRefreshUnauthorized?.();
+    ensureActive();
+    return response;
+  }
+  if (!refresh.ok) return refresh;
 
   const retried = await send();
   ensureActive();

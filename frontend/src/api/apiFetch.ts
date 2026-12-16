@@ -1,11 +1,23 @@
 import { API_URL, withAuthRecovery } from "./authRecovery.ts";
 
-export const apiFetch = (path: string, init: RequestInit = {}) => {
+type ApiFetchOptions = RequestInit & {
+  checkDeadline?: () => void;
+  onRefreshUnauthorized?: () => void;
+};
+
+export const apiFetch = (
+  path: string,
+  { checkDeadline, onRefreshUnauthorized, ...init }: ApiFetchOptions = {},
+) => {
   const requestUrl = `${API_URL}${path}`;
   const requestInit: RequestInit = {
     ...init,
     credentials: init.credentials ?? "include",
   };
 
-  return withAuthRecovery(path, () => fetch(requestUrl, requestInit), { signal: init.signal });
+  return withAuthRecovery(path, () => fetch(requestUrl, requestInit), {
+    signal: init.signal,
+    checkDeadline,
+    onRefreshUnauthorized,
+  });
 };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Avatar } from "@/components/Avatar.tsx";
 import { ProfilePhotoPicker } from "./ProfilePhotoPicker.tsx";
 import { ProfilePhotoViewer } from "./ProfilePhotoViewer.tsx";
@@ -14,6 +14,7 @@ type Props = {
 export function ProfilePhoto({ ownerId, handle, thumbnailUrl, size, alt }: Props) {
   const [viewerHandle, setViewerHandle] = useState<string | null>(null);
   const openViewer = () => setViewerHandle(handle);
+  const closeViewer = useCallback(() => setViewerHandle(null), []);
 
   if (viewerHandle !== null && viewerHandle !== handle) setViewerHandle(null);
 
@@ -38,7 +39,7 @@ export function ProfilePhoto({ ownerId, handle, thumbnailUrl, size, alt }: Props
           <Avatar size={size} thumbnailUrl={thumbnailUrl} alt={alt} />
         </button>
       )}
-      {viewerHandle === handle && <ProfilePhotoViewer handle={handle} onClose={() => setViewerHandle(null)} />}
+      {viewerHandle === handle && <ProfilePhotoViewer handle={handle} onClose={closeViewer} />}
     </>
   );
 }
