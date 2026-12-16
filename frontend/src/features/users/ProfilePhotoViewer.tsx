@@ -99,11 +99,18 @@ function PhotoViewerContent({
       cancelImage.current = detach;
       // Keep the native image request cancellable without requiring CDN CORS.
       queueMicrotask(() => {
-        if (attached && imageAttempt.current?.isPending()) element.src = imageUrl;
+        if (
+          attached &&
+          imageAttempt.current?.isPending() &&
+          element.getAttribute("src") !== imageUrl
+        ) {
+          element.src = imageUrl;
+        }
       });
       return () => {
-        detach();
-        cancelImage.current = null;
+        // Strict Mode can replay this ref after a cached image has loaded.
+        // Only ending the attempt should remove the image source.
+        attached = false;
       };
     },
     [imageUrl],
