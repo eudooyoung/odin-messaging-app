@@ -27,13 +27,13 @@ describe("getConversationService", () => {
           id: currentUserId,
           handle: "current_handle",
           displayName: "Current User",
-          profileImage: null,
+          imageKey: null,
         },
         {
           id: 2,
           handle: "other_handle",
           displayName: "Other User",
-          profileImage: "https://example.com/other-user.jpg",
+          imageKey: null,
         },
       ],
       createdAt: new Date("2026-09-01T00:00:00.000Z"),
@@ -45,7 +45,15 @@ describe("getConversationService", () => {
     const result = await getConversationService(currentUserId, conversationId);
 
     expect(findConversationByIdMock).toHaveBeenCalledWith(conversationId);
-    expect(result).toEqual(conversation);
+    expect(result).toEqual({
+      ...conversation,
+      participants: conversation.participants.map(({ id, handle, displayName }) => ({
+        id,
+        handle,
+        displayName,
+        thumbnailUrl: null,
+      })),
+    });
   });
 
   it("throws a not found error when the conversation does not exist", async () => {
@@ -70,13 +78,13 @@ describe("getConversationService", () => {
           id: 2,
           handle: "first_participant",
           displayName: "First Participant",
-          profileImage: null,
+          imageKey: null,
         },
         {
           id: 3,
           handle: "second_participant",
           displayName: "Second Participant",
-          profileImage: null,
+          imageKey: null,
         },
       ],
       createdAt: new Date("2026-09-01T00:00:00.000Z"),

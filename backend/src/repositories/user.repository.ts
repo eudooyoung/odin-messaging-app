@@ -55,7 +55,7 @@ export const findUserProfileByHandle = (handle: string) =>
       handle: true,
       displayName: true,
       bio: true,
-      profileImage: true,
+      imageKey: true,
     },
   });
 
@@ -71,7 +71,6 @@ export const updateUserProfile = (userId: number, updateData: UpdateUserProfileI
       handle: true,
       displayName: true,
       bio: true,
-      profileImage: true,
     },
   });
 
@@ -117,6 +116,6 @@ export const searchUsers = (query: string, currentUserId: number) =>
     select: {
       handle: true,
       displayName: true,
-      profileImage: true,
+      imageKey: true,
     },
   });

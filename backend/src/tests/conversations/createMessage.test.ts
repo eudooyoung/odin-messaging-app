@@ -79,7 +79,6 @@ describe("POST /conversations/:id/messages", () => {
       id: currentUser.id,
       handle: currentUser.handle,
       displayName: currentUser.displayName,
-      profileImage: currentUser.profileImage,
     });
     expect(typeof body.createdAt).toBe("string");
 

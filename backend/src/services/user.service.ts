@@ -12,6 +12,7 @@ import {
   updateUserProfile,
   updateUserProfileImage,
 } from "@/repositories/user.repository.js";
+import { withProfileImageThumbnail } from "@/services/profileImageThumbnail.js";
 import type { RegisterProfileImageInput, UpdateUserProfileInput } from "@/types/api.types.js";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import isAnimated from "is-animated";
@@ -25,7 +26,7 @@ export const getUserProfileService = async (handle: string) => {
     throw new NotFoundError("User not found", "USER_NOT_FOUND");
   }
 
-  return userProfile;
+  return withProfileImageThumbnail(userProfile);
 };
 
 export const getProfileImageDetailService = async (handle: string) => {
@@ -59,7 +60,7 @@ export const updateUserProfileService = async (
 export const searchUsersService = async (query: string, currentUserId: number) => {
   const users = await searchUsers(query, currentUserId);
 
-  return users;
+  return Promise.all(users.map(withProfileImageThumbnail));
 };
 
 const maxImagePixels = 25_000_000;

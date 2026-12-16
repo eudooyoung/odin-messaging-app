@@ -8,6 +8,7 @@ import {
   findOrCreateConversation,
 } from "@/repositories/conversation.repository.js";
 import { findUserByHandle } from "@/repositories/user.repository.js";
+import { withProfileImageThumbnail } from "@/services/profileImageThumbnail.js";
 
 const maxConversationCreationAttempts = 5;
 
@@ -38,7 +39,10 @@ export const getConversationService = async (currentUserId: number, conversation
     throw new ForbiddenError("Conversation access forbidden", "CONVERSATION_FORBIDDEN");
   }
 
-  return conversation;
+  return {
+    ...conversation,
+    participants: await Promise.all(conversation.participants.map(withProfileImageThumbnail)),
+  };
 };
 
 export const getConversationsService = async (
@@ -55,15 +59,15 @@ export const getConversationsService = async (
   const lastConversation = page.at(-1);
   const nextCursor = hasNextPage && lastConversation ? lastConversation.id : null;
 
-  return {
-    conversations: page.map(({ id, participants, messages, lastActivityAt }) => ({
+  const pageWithThumbnails = await Promise.all(
+    page.map(async ({ id, participants: [otherUser], messages, lastActivityAt }) => ({
       id,
-      otherUser: participants[0],
+      otherUser: otherUser && (await withProfileImageThumbnail(otherUser)),
       lastMessage: messages[0],
       lastActivityAt,
     })),
-    nextCursor,
-  };
+  );
+  return { conversations: pageWithThumbnails, nextCursor };
 };
 
 export const createConversationService = async (currentUserId: number, targetHandle: string) => {

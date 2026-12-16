@@ -8,6 +8,7 @@ type CreateTestUserOverrides = Partial<{
   displayName: string;
   bio: string | null;
   profileImage: string | null;
+  imageKey: string | null;
 }>;
 
 const defaultUser = {

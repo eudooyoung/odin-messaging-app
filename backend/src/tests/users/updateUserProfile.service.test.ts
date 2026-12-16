@@ -30,14 +30,12 @@ describe("updateUserProfileService", () => {
       handle: "updated_handle",
       displayName: "Updated User",
       bio: "Updated bio",
-      profileImage: "https://example.com/updated-profile.jpg",
     };
     const updatedProfile = {
       username: "existing-user",
       handle: updateData.handle,
       displayName: updateData.displayName,
       bio: updateData.bio,
-      profileImage: updateData.profileImage,
     };
 
     updateUserProfileMock.mockResolvedValue(updatedProfile);

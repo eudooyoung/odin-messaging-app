@@ -23,7 +23,7 @@ describe("getUserProfileService", () => {
       handle,
       displayName: "Existing User",
       bio: "Hello, I'm an existing user.",
-      profileImage: "https://example.com/profile.jpg",
+      imageKey: null,
     };
 
     findUserProfileByHandleMock.mockResolvedValue(userProfile);
@@ -31,7 +31,13 @@ describe("getUserProfileService", () => {
     const result = await getUserProfileService(handle);
 
     expect(findUserProfileByHandleMock).toHaveBeenCalledWith(handle);
-    expect(result).toEqual(userProfile);
+    expect(result).toEqual({
+      id: userProfile.id,
+      handle,
+      displayName: userProfile.displayName,
+      bio: userProfile.bio,
+      thumbnailUrl: null,
+    });
   });
 
   it("throws a not found error when the user does not exist", async () => {

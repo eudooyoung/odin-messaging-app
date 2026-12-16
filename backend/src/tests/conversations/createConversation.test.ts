@@ -46,14 +46,12 @@ describe("POST /conversations", () => {
       id: currentUser.id,
       handle: currentUser.handle,
       displayName: currentUser.displayName,
-      profileImage: currentUser.profileImage,
     });
 
     expect(body.participants).toContainEqual({
       id: targetUser.id,
       handle: targetUser.handle,
       displayName: targetUser.displayName,
-      profileImage: targetUser.profileImage,
     });
   });
 
@@ -96,13 +94,11 @@ describe("POST /conversations", () => {
       id: currentUser.id,
       handle: currentUser.handle,
       displayName: currentUser.displayName,
-      profileImage: currentUser.profileImage,
     });
     expect(body.participants).toContainEqual({
       id: targetUser.id,
       handle: targetUser.handle,
       displayName: targetUser.displayName,
-      profileImage: targetUser.profileImage,
     });
     await expect(prisma.conversation.count()).resolves.toBe(1);
   });
