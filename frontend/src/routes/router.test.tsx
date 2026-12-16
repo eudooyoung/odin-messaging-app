@@ -263,7 +263,7 @@ describe("router", () => {
         handle: "target-handle",
         displayName: "Target User",
         bio: "Hello from the target profile.",
-        profileImage: null,
+        thumbnailUrl: null,
       };
       vi.mocked(apiFetch).mockImplementation((input) => {
         if (input === "/auth/me") {
@@ -356,7 +356,7 @@ describe("router", () => {
                   id: 3,
                   handle: "user-a-friend",
                   displayName: "User A Friend",
-                  profileImage: null,
+                  thumbnailUrl: null,
                 },
                 lastMessage: null,
                 lastActivityAt: "2026-09-10T01:00:00.000Z",
@@ -378,7 +378,6 @@ describe("router", () => {
                   id: 3,
                   handle: "user-a-friend",
                   displayName: "User A Friend",
-                  profileImage: null,
                 },
                 createdAt: "2026-09-10T01:00:00.000Z",
               },
@@ -482,13 +481,13 @@ describe("router", () => {
           id: currentUser.id,
           handle: currentUser.handle,
           displayName: "Current User",
-          profileImage: null,
+          thumbnailUrl: null,
         },
         {
           id: 2,
           handle: "other-user",
           displayName: "Other User",
-          profileImage: null,
+          thumbnailUrl: null,
         },
       ],
       createdAt: "2026-09-01T00:00:00.000Z",
@@ -512,7 +511,7 @@ describe("router", () => {
               handle: currentUser.handle,
               displayName: currentUser.displayName,
               bio: null,
-              profileImage: null,
+              thumbnailUrl: null,
             }),
           );
         }
@@ -543,11 +542,11 @@ describe("router", () => {
         id: 2,
         handle: "target-user",
         displayName: "Target User",
-        profileImage: null,
       };
       const targetProfile = {
         ...targetUser,
         bio: "Target user bio",
+        thumbnailUrl: null,
       };
       const createdConversation = {
         id: 42,
@@ -556,7 +555,6 @@ describe("router", () => {
             id: currentUser.id,
             handle: currentUser.handle,
             displayName: currentUser.displayName,
-            profileImage: null,
           },
           targetUser,
         ],
@@ -567,7 +565,7 @@ describe("router", () => {
         conversations: [
           {
             id: createdConversation.id,
-            otherUser: targetUser,
+            otherUser: { ...targetUser, thumbnailUrl: null },
             lastMessage: null,
             lastActivityAt: createdConversation.lastActivityAt,
           },
@@ -604,7 +602,10 @@ describe("router", () => {
         }
 
         if (input === "/conversations/42") {
-          return Promise.resolve(jsonResponse(createdConversation));
+          return Promise.resolve(jsonResponse({
+            ...createdConversation,
+            participants: createdConversation.participants.map((user) => ({ ...user, thumbnailUrl: null })),
+          }));
         }
 
         if (input === "/conversations/42/messages?limit=20") {
@@ -637,11 +638,11 @@ describe("router", () => {
         id: 2,
         handle: "target-user",
         displayName: "Target User",
-        profileImage: null,
       };
       const targetProfile = {
         ...targetUser,
         bio: "Target user bio",
+        thumbnailUrl: null,
       };
       const createdConversation = {
         id: 42,
@@ -650,7 +651,6 @@ describe("router", () => {
             id: currentUser.id,
             handle: currentUser.handle,
             displayName: currentUser.displayName,
-            profileImage: null,
           },
           targetUser,
         ],
@@ -661,7 +661,7 @@ describe("router", () => {
         conversations: [
           {
             id: createdConversation.id,
-            otherUser: targetUser,
+            otherUser: { ...targetUser, thumbnailUrl: null },
             lastMessage: null,
             lastActivityAt: createdConversation.lastActivityAt,
           },
@@ -692,7 +692,10 @@ describe("router", () => {
         }
 
         if (input === `/conversations/${createdConversation.id}`) {
-          return Promise.resolve(jsonResponse(createdConversation));
+          return Promise.resolve(jsonResponse({
+            ...createdConversation,
+            participants: createdConversation.participants.map((user) => ({ ...user, thumbnailUrl: null })),
+          }));
         }
 
         if (input === `/conversations/${createdConversation.id}/messages?limit=20`) {
@@ -732,13 +735,13 @@ describe("router", () => {
         id: 2,
         handle: "first-user",
         displayName: "First User",
-        profileImage: null,
+        thumbnailUrl: null,
       };
       const secondOtherUser = {
         id: 3,
         handle: "second-user",
         displayName: "Second User",
-        profileImage: null,
+        thumbnailUrl: null,
       };
       const secondConversation = {
         id: 2,
@@ -747,7 +750,7 @@ describe("router", () => {
             id: currentUser.id,
             handle: currentUser.handle,
             displayName: currentUser.displayName,
-            profileImage: null,
+            thumbnailUrl: null,
           },
           secondOtherUser,
         ],
@@ -761,7 +764,6 @@ describe("router", () => {
           id: currentUser.id,
           handle: currentUser.handle,
           displayName: currentUser.displayName,
-          profileImage: null,
         },
         createdAt: "2026-09-17T02:00:00.000Z",
       };
@@ -868,7 +870,6 @@ describe("router", () => {
           id: 2,
           handle: "other-user",
           displayName: "Other User",
-          profileImage: null,
         },
         createdAt: "2026-09-08T02:00:00.000Z",
       };
@@ -972,7 +973,6 @@ describe("router", () => {
           id: 2,
           handle: "other-user",
           displayName: "Other User",
-          profileImage: null,
         },
         createdAt: "2026-09-04T01:00:00.000Z",
       };
@@ -1056,7 +1056,6 @@ describe("router", () => {
                   id: 2,
                   handle: "other-user",
                   displayName: "Other User",
-                  profileImage: null,
                 },
                 createdAt: "2026-09-08T02:00:00.000Z",
               },

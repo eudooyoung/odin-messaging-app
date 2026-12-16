@@ -61,15 +61,13 @@ const syncUpdatedProfileToCache = async (
   }
 
   const previousProfile = queryClient.getQueryData(previousProfileQueryKey);
-  const thumbnailUrl =
-    previousProfile?.id === currentUser.id ? previousProfile.thumbnailUrl : undefined;
+  const thumbnailUrl = previousProfile?.id === currentUser.id ? previousProfile.thumbnailUrl : null;
   const publicProfile: UserProfile = {
     id: currentUser.id,
     handle: updatedProfile.handle,
     displayName: updatedProfile.displayName,
     bio: updatedProfile.bio,
-    profileImage: updatedProfile.profileImage,
-    ...(thumbnailUrl && { thumbnailUrl }),
+    thumbnailUrl,
   };
   queryClient.setQueryData(updatedProfileQueryKey, publicProfile);
   queryClient.setQueryData<AuthUser>(authMeQueryOptions.queryKey, {

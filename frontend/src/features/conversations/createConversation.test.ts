@@ -16,13 +16,11 @@ describe("createConversation", () => {
         id: 1,
         handle: "current-user",
         displayName: "Current User",
-        profileImage: null,
       },
       {
         id: 2,
         handle: "target-user",
         displayName: "Target User",
-        profileImage: "https://example.com/target-user.jpg",
       },
     ],
     createdAt: "2026-09-07T01:00:00.000Z",

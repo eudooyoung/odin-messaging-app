@@ -25,7 +25,6 @@ const latestMessage = {
     id: 2,
     handle: "other-user",
     displayName: "Other User",
-    profileImage: null,
   },
   createdAt: "2026-09-07T02:00:00.000Z",
 };
@@ -37,7 +36,6 @@ const olderMessage = {
     id: 2,
     handle: "other-user",
     displayName: "Other User",
-    profileImage: null,
   },
   createdAt: "2026-09-07T01:00:00.000Z",
 };
@@ -49,7 +47,6 @@ const createdMessage = {
     id: 1,
     handle: "current-user",
     displayName: "Current User",
-    profileImage: null,
   },
   createdAt: "2026-09-08T01:00:00.000Z",
 };

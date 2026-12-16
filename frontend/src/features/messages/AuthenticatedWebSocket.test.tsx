@@ -64,7 +64,6 @@ const otherUserSender = {
   id: 2,
   handle: "other-user",
   displayName: "Other User",
-  profileImage: null,
 };
 
 const createFailedAuthResponse = () => new Response(null, { status: 500 });
@@ -122,7 +121,6 @@ describe("AuthenticatedWebSocket", () => {
         id: 1,
         handle: "current-user",
         displayName: "Current User",
-        profileImage: null,
       };
       const cachedMessage = {
         id: 10,

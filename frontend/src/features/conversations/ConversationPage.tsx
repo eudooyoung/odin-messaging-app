@@ -64,10 +64,10 @@ export function ConversationPage() {
           </Link>
           {otherUser && (
             <>
-              {otherUser.profileImage ? (
+              {otherUser.thumbnailUrl ? (
                 <img
                   className="h-10 w-10 shrink-0 rounded-full object-cover"
-                  src={otherUser.profileImage}
+                  src={otherUser.thumbnailUrl}
                   alt={`${otherUser.displayName} profile`}
                 />
               ) : (

@@ -35,7 +35,7 @@ describe("userProfileQueryOptions", () => {
       handle,
       displayName: "Profile User",
       bio: "Hello, I'm a profile user.",
-      profileImage: "https://example.com/profile-user.jpg",
+      thumbnailUrl: "https://example.com/profile-user.jpg",
     };
     vi.mocked(apiFetch).mockResolvedValue(profileResponse(profile));
     const result = await queryClient.query(userProfileQueryOptions(handle));
@@ -44,6 +44,25 @@ describe("userProfileQueryOptions", () => {
       signal: expect.any(AbortSignal),
     });
     expect(result).toEqual(profile);
+  });
+
+  it("replaces the cached thumbnail on refetch, including when it is removed", async () => {
+    const options = userProfileQueryOptions("profile-user");
+    const profile = {
+      id: 2,
+      handle: "profile-user",
+      displayName: "Profile User",
+      bio: null,
+      thumbnailUrl: "https://cdn.example.test/old.webp",
+    };
+    queryClient.setQueryData(options.queryKey, profile);
+
+    for (const thumbnailUrl of ["https://cdn.example.test/new.webp", null]) {
+      const refreshed = { ...profile, thumbnailUrl };
+      vi.mocked(apiFetch).mockResolvedValueOnce(profileResponse(refreshed));
+      await queryClient.fetchQuery(options);
+      expect(queryClient.getQueryData(options.queryKey)).toEqual(refreshed);
+    }
   });
 
   it("uses the requested handle in the query key", () => {
@@ -62,7 +81,7 @@ describe("userProfileQueryOptions", () => {
         handle,
         displayName: "Profile User",
         bio: null,
-        profileImage: null,
+        thumbnailUrl: null,
       };
       vi.mocked(apiFetch).mockResolvedValue(profileResponse(profile));
       await queryClient.query(userProfileQueryOptions(handle));

@@ -81,10 +81,10 @@ export function UserProfilePage() {
           <div className="mx-auto w-full max-w-2xl px-4 py-8 md:px-8 md:py-10">
             <div className="flex flex-col gap-6 rounded-lg border border-primary-200 bg-primary-50 p-4 md:p-6">
               <div className="flex min-w-0 items-center gap-5">
-                {profile.profileImage && (
+                {profile.thumbnailUrl && (
                   <img
                     className="h-20 w-20 shrink-0 rounded-full object-cover"
-                    src={profile.profileImage}
+                    src={profile.thumbnailUrl}
                     alt={`${profile.displayName} profile`}
                   />
                 )}

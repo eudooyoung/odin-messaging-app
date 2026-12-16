@@ -22,7 +22,6 @@ describe("Messages", () => {
       id: 2,
       handle: "other-handle",
       displayName: "Other User",
-      profileImage: null,
     },
     createdAt: "2026-09-07T02:00:00.000Z",
   };
@@ -34,7 +33,6 @@ describe("Messages", () => {
       id: 1,
       handle: "current-handle",
       displayName: "Current User",
-      profileImage: null,
     },
     createdAt: "2026-09-07T01:00:00.000Z",
   };

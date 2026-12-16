@@ -19,7 +19,7 @@ function getCurrentSessionUser(queryClient: QueryClient, userId: number) {
   return auth?.status === "success" && auth.data?.id === userId ? auth.data : undefined;
 }
 
-function ProfilePhotoAvatar({ thumbnailUrl }: { thumbnailUrl?: string }) {
+function ProfilePhotoAvatar({ thumbnailUrl }: { thumbnailUrl: string | null }) {
   const [failed, setFailed] = useState(false);
   if (thumbnailUrl && !failed) {
     return (
@@ -54,7 +54,7 @@ export function ProfilePhotoPicker({
   thumbnailUrl,
 }: {
   userId: number;
-  thumbnailUrl?: string;
+  thumbnailUrl: string | null;
 }) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);

@@ -10,21 +10,19 @@ const RECENT_USERS_STORAGE_KEY = "messaging-app:recent-users";
 const MAX_RECENT_USERS = 5;
 const getUserSearchOptionId = (index: number) => `user-search-option-${index}`;
 
-const isUserSearchOption = (value: unknown): value is UserSearchResult => {
+type RecentUser = Pick<UserSearchResult, "handle" | "displayName">;
+
+const isRecentUser = (value: unknown): value is RecentUser => {
   if (typeof value !== "object" || value === null) {
     return false;
   }
 
   const user = value as Record<string, unknown>;
 
-  return (
-    typeof user.handle === "string" &&
-    typeof user.displayName === "string" &&
-    (typeof user.profileImage === "string" || user.profileImage === null)
-  );
+  return typeof user.handle === "string" && typeof user.displayName === "string";
 };
 
-const loadRecentUsers = (): UserSearchResult[] => {
+const loadRecentUsers = (): RecentUser[] => {
   try {
     const storedUsers = localStorage.getItem(RECENT_USERS_STORAGE_KEY);
     if (!storedUsers) {
@@ -34,14 +32,17 @@ const loadRecentUsers = (): UserSearchResult[] => {
     const parsedUsers: unknown = JSON.parse(storedUsers);
 
     return Array.isArray(parsedUsers)
-      ? parsedUsers.filter(isUserSearchOption).slice(0, MAX_RECENT_USERS)
+      ? parsedUsers
+          .filter(isRecentUser)
+          .slice(0, MAX_RECENT_USERS)
+          .map(({ handle, displayName }) => ({ handle, displayName }))
       : [];
   } catch {
     return [];
   }
 };
 
-const storeRecentUsers = (users: UserSearchResult[]) => {
+const storeRecentUsers = (users: RecentUser[]) => {
   try {
     localStorage.setItem(RECENT_USERS_STORAGE_KEY, JSON.stringify(users));
   } catch {
@@ -51,7 +52,7 @@ const storeRecentUsers = (users: UserSearchResult[]) => {
 
 export function UserSearch() {
   const [query, setQuery] = useState("");
-  const [recentUsers, setRecentUsers] = useState<UserSearchResult[]>(loadRecentUsers);
+  const [recentUsers, setRecentUsers] = useState<RecentUser[]>(loadRecentUsers);
   const [activeOptionIndex, setActiveOptionIndex] = useState(-1);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -101,17 +102,17 @@ export function UserSearch() {
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [isDropdownOpen]);
 
-  const selectUser = (user: UserSearchResult) => {
+  const selectUser = ({ handle, displayName }: RecentUser) => {
     const updatedRecentUsers = [
-      user,
-      ...recentUsers.filter((recentUser) => recentUser.handle !== user.handle),
+      { handle, displayName },
+      ...recentUsers.filter((recentUser) => recentUser.handle !== handle),
     ].slice(0, MAX_RECENT_USERS);
 
     setRecentUsers(updatedRecentUsers);
     storeRecentUsers(updatedRecentUsers);
     setIsDropdownOpen(false);
     setActiveOptionIndex(-1);
-    navigate(`/users/${encodeURIComponent(user.handle)}`);
+    navigate(`/users/${encodeURIComponent(handle)}`);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

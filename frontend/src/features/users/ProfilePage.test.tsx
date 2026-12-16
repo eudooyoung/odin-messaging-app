@@ -56,7 +56,7 @@ const baseProfile: UserProfile = {
   handle: currentUser.handle,
   displayName: "Current User",
   bio: "Current bio",
-  profileImage: null,
+  thumbnailUrl: null,
 };
 
 const profileQueryKey = userProfileQueryOptions(currentUser.handle).queryKey;
@@ -236,25 +236,29 @@ describe("ProfilePage", () => {
       expect(await screen.findByAltText("Profile photo")).toHaveAttribute("src", nextUrl);
     });
 
-    it("keeps the registered thumbnail across a profile refetch and editor remount", async () => {
+    it("accepts the current thumbnail from a profile refetch after remount", async () => {
       mockRegistration();
       const { user, unmount } = await openCrop();
       await user.click(screen.getByRole("button", { name: "Save photo" }));
       expect(await screen.findByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
 
       unmount();
-      const refreshedProfile = { ...baseProfile, bio: "New bio from the server" };
+      const refreshedProfile = {
+        ...baseProfile,
+        bio: "New bio from the server",
+        thumbnailUrl: "https://cdn.example.test/refreshed.webp",
+      };
       vi.mocked(apiFetch).mockResolvedValue(profileResponse(refreshedProfile));
       renderProfilePage(queryClient);
 
       await waitFor(() =>
         expect(screen.getByRole("textbox", { name: "Bio" })).toHaveValue(refreshedProfile.bio),
       );
-      expect(queryClient.getQueryData(profileQueryKey)).toEqual({
-        ...refreshedProfile,
-        thumbnailUrl,
-      });
-      expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual(refreshedProfile);
+      expect(screen.getByAltText("Profile photo")).toHaveAttribute(
+        "src",
+        refreshedProfile.thumbnailUrl,
+      );
       expect(registerProfilePhoto).toHaveBeenCalledOnce();
     });
 
@@ -269,7 +273,7 @@ describe("ProfilePage", () => {
         ...updatedProfile,
         username: currentUser.username,
       });
-      vi.mocked(apiFetch).mockResolvedValue(profileResponse(updatedProfile));
+      vi.mocked(apiFetch).mockResolvedValue(profileResponse({ ...updatedProfile, thumbnailUrl }));
       const handle = screen.getByRole("textbox", { name: "Profile ID" });
       await user.clear(handle);
       await user.type(handle, updatedProfile.handle);
@@ -356,9 +360,9 @@ describe("ProfilePage", () => {
           registration.resolve({ thumbnailUrl });
         });
 
-        expect(
-          queryClient.getQueryData<UserProfile>(profileQueryKey)?.thumbnailUrl,
-        ).toBeUndefined();
+        expect(queryClient.getQueryData<UserProfile>(profileQueryKey)?.thumbnailUrl).toBe(
+          transition === "logout" ? undefined : null,
+        );
         expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       },
@@ -605,7 +609,7 @@ describe("ProfilePage", () => {
         profileResponse({
           ...baseProfile,
           bio: "Hello from my profile.",
-          profileImage: "https://example.com/current-user.jpg",
+          thumbnailUrl: "https://example.com/current-user.jpg",
         }),
       );
       renderProfilePage(queryClient);
@@ -615,7 +619,7 @@ describe("ProfilePage", () => {
       );
       expect(screen.getByRole("textbox", { name: "Bio" })).toHaveValue("Hello from my profile.");
       expect(screen.queryByRole("textbox", { name: "Profile image" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Add profile photo" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Profile ID" })).toHaveValue(baseProfile.handle);
     });
 
@@ -624,7 +628,7 @@ describe("ProfilePage", () => {
         profileResponse({
           ...baseProfile,
           bio: null,
-          profileImage: null,
+          thumbnailUrl: null,
         }),
       );
       renderProfilePage(queryClient);
@@ -763,19 +767,19 @@ describe("ProfilePage", () => {
   });
 
   describe("successful update", () => {
-    it("saves only text fields and preserves the legacy image in the profile cache", async () => {
+    const previousThumbnailUrl = "https://cdn.example.test/current-user.webp";
+    it("saves only text fields and preserves the signed thumbnail in the profile cache", async () => {
       const updatedProfile: UpdatedUserProfile = {
         username: currentUser.username,
         handle: "updated_handle",
         displayName: "Updated User",
         bio: null,
-        profileImage: "https://example.com/current-user.jpg",
       };
       vi.mocked(apiFetch)
         .mockResolvedValueOnce(
           profileResponse({
             ...baseProfile,
-            profileImage: updatedProfile.profileImage,
+            thumbnailUrl: previousThumbnailUrl,
           }),
         )
         .mockResolvedValue(
@@ -784,7 +788,7 @@ describe("ProfilePage", () => {
             handle: updatedProfile.handle,
             displayName: updatedProfile.displayName,
             bio: updatedProfile.bio,
-            profileImage: updatedProfile.profileImage,
+            thumbnailUrl: previousThumbnailUrl,
           }),
         );
       vi.mocked(updateUserProfile).mockResolvedValue(updatedProfile);
@@ -814,7 +818,7 @@ describe("ProfilePage", () => {
         handle: updatedProfile.handle,
         displayName: updatedProfile.displayName,
         bio: updatedProfile.bio,
-        profileImage: updatedProfile.profileImage,
+        thumbnailUrl: previousThumbnailUrl,
       });
       expect(queryClient.getQueryData(authMeQueryOptions.queryKey)).toEqual({
         ...currentUser,
@@ -832,7 +836,6 @@ describe("ProfilePage", () => {
         handle: "new_handle",
         displayName: "Updated User",
         bio: "Updated bio",
-        profileImage: "https://example.com/updated-user.jpg",
       };
       vi.mocked(apiFetch).mockImplementation((input) => {
         if (input === `/users/${currentUser.handle}`) {
@@ -846,7 +849,7 @@ describe("ProfilePage", () => {
               handle: updatedProfile.handle,
               displayName: updatedProfile.displayName,
               bio: updatedProfile.bio,
-              profileImage: updatedProfile.profileImage,
+              thumbnailUrl: null,
             }),
           );
         }
@@ -880,7 +883,7 @@ describe("ProfilePage", () => {
         handle: updatedProfile.handle,
         displayName: updatedProfile.displayName,
         bio: updatedProfile.bio,
-        profileImage: updatedProfile.profileImage,
+        thumbnailUrl: null,
       });
     });
   });
@@ -892,7 +895,6 @@ describe("ProfilePage", () => {
         handle: "new_handle",
         displayName: "Saved User",
         bio: "Saved bio",
-        profileImage: baseProfile.profileImage,
       };
       const newProfileQueryKey = userProfileQueryOptions(updatedProfile.handle).queryKey;
       const savedPublicProfile: UserProfile = {
@@ -900,7 +902,7 @@ describe("ProfilePage", () => {
         handle: updatedProfile.handle,
         displayName: updatedProfile.displayName,
         bio: updatedProfile.bio,
-        profileImage: updatedProfile.profileImage,
+        thumbnailUrl: baseProfile.thumbnailUrl,
       };
       let profileGetCount = 0;
       const pendingProfileRefetch = createDeferred<Response>();
@@ -984,7 +986,6 @@ describe("ProfilePage", () => {
         handle: "new_handle",
         displayName: "Saved User",
         bio: profile.bio,
-        profileImage: profile.profileImage,
       };
       const pendingAuthRefetch = createDeferred<Response>();
       vi.mocked(apiFetch).mockImplementation((input) => {
@@ -1115,7 +1116,7 @@ describe("ProfilePage", () => {
       vi.mocked(apiFetch).mockResolvedValue(
         profileResponse({
           ...baseProfile,
-          profileImage: "https://example.com/current-user.jpg",
+          thumbnailUrl: "https://example.com/current-user.jpg",
         }),
       );
       vi.mocked(updateUserProfile).mockRejectedValue(mutationError);

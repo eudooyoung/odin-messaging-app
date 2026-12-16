@@ -108,7 +108,7 @@ describe("UserProfilePage", () => {
         handle: "profile-user",
         displayName: "Profile User",
         bio: "Hello, I'm a profile user.",
-        profileImage: "https://example.com/profile-user.jpg",
+        thumbnailUrl: "https://example.com/profile-user.jpg",
       };
       vi.mocked(apiFetch).mockResolvedValue(jsonResponse(profile));
 
@@ -117,7 +117,7 @@ describe("UserProfilePage", () => {
       expect(await screen.findByRole("heading", { name: profile.displayName })).toBeInTheDocument();
       expect(screen.getByText(`@${profile.handle}`)).toBeInTheDocument();
       expect(screen.getByText(profile.bio)).toBeInTheDocument();
-      expect(screen.getByRole("img")).toHaveAttribute("src", profile.profileImage);
+      expect(screen.getByRole("img")).toHaveAttribute("src", profile.thumbnailUrl);
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Save profile" })).not.toBeInTheDocument();
     });
@@ -128,7 +128,7 @@ describe("UserProfilePage", () => {
         handle: "profile-user",
         displayName: "Profile User",
         bio: "Hello, I'm a profile user.",
-        profileImage: null,
+        thumbnailUrl: null,
       };
       vi.mocked(apiFetch).mockResolvedValue(jsonResponse(profile));
       const user = userEvent.setup();
@@ -146,7 +146,7 @@ describe("UserProfilePage", () => {
         handle: "changed-handle",
         displayName: currentUser.displayName,
         bio: "Current user bio",
-        profileImage: null,
+        thumbnailUrl: null,
       };
       queryClient.setQueryData(authMeQueryOptions.queryKey, currentUser);
       vi.mocked(apiFetch).mockResolvedValue(jsonResponse(profile));
@@ -167,7 +167,7 @@ describe("UserProfilePage", () => {
       handle: "target-user",
       displayName: "Target User",
       bio: "Target user bio",
-      profileImage: null,
+      thumbnailUrl: null,
     };
 
     beforeEach(() => {
@@ -183,13 +183,11 @@ describe("UserProfilePage", () => {
             id: currentUser.id,
             handle: currentUser.handle,
             displayName: currentUser.displayName,
-            profileImage: null,
           },
           {
             id: targetProfile.id,
             handle: targetProfile.handle,
             displayName: targetProfile.displayName,
-            profileImage: targetProfile.profileImage,
           },
         ],
         createdAt: "2026-09-18T01:00:00.000Z",

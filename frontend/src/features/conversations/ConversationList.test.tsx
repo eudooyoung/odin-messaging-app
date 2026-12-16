@@ -22,7 +22,7 @@ describe("ConversationList", () => {
       id: 2,
       handle: "first-handle",
       displayName: "First User",
-      profileImage: null,
+      thumbnailUrl: null,
     },
     lastMessage: {
       id: 10,
@@ -39,7 +39,7 @@ describe("ConversationList", () => {
       id: 3,
       handle: "second-handle",
       displayName: "Second User",
-      profileImage: null,
+      thumbnailUrl: null,
     },
     lastMessage: null,
     lastActivityAt: "2026-09-03T02:30:00.000Z",

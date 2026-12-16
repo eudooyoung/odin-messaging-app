@@ -58,7 +58,7 @@ describe("ConversationPage", () => {
         id: number;
         handle: string;
         displayName: string;
-        profileImage: string | null;
+        thumbnailUrl: string | null;
       }[];
       createdAt: string;
       lastActivityAt: string;
@@ -69,13 +69,13 @@ describe("ConversationPage", () => {
           id: 1,
           handle: "current-handle",
           displayName: "Current User",
-          profileImage: null,
+          thumbnailUrl: null,
         },
         {
           id: 2,
           handle: "other-handle",
           displayName: "Other User",
-          profileImage: null,
+          thumbnailUrl: null,
         },
       ],
       createdAt: "2026-09-01T00:00:00.000Z",
@@ -89,7 +89,6 @@ describe("ConversationPage", () => {
         id: 2,
         handle: "other-handle",
         displayName: "Other User",
-        profileImage: null,
       },
       createdAt: "2026-09-04T01:00:00.000Z",
     };
@@ -250,12 +249,12 @@ describe("ConversationPage", () => {
     });
 
     it("shows the other participant's profile image when available", async () => {
-      const profileImage = "https://example.com/other-user.jpg";
+      const thumbnailUrl = "https://example.com/other-user.jpg";
       arrangeConversationPageRequests({
         conversation: {
           ...defaultConversation,
           participants: defaultConversation.participants.map((participant) =>
-            participant.id === 2 ? { ...participant, profileImage } : participant,
+            participant.id === 2 ? { ...participant, thumbnailUrl } : participant,
           ),
         },
       });
@@ -265,7 +264,7 @@ describe("ConversationPage", () => {
 
       expect(
         await screen.findByRole("img", { name: "Other User profile" }),
-      ).toHaveAttribute("src", profileImage);
+      ).toHaveAttribute("src", thumbnailUrl);
     });
 
     it("renders the message list for the route conversation", async () => {
@@ -287,7 +286,6 @@ describe("ConversationPage", () => {
           id: currentUser.id,
           handle: currentUser.handle,
           displayName: "Current User",
-          profileImage: null,
         },
         createdAt: "2026-09-08T01:00:00.000Z",
       };
@@ -319,7 +317,6 @@ describe("ConversationPage", () => {
           id: currentUser.id,
           handle: currentUser.handle,
           displayName: "Current User",
-          profileImage: null,
         },
         createdAt: "2026-09-08T01:00:00.000Z",
       };
