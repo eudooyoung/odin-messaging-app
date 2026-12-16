@@ -16,6 +16,8 @@ export const searchUsersQuerySchema = z.object({
   query: z.string().trim().min(1).max(50),
 });
 
+export const profileImageDetailParamsSchema = z.object({ handle: z.string() });
+
 const decimalInteger = z
   .string()
   .regex(/^[0-9]+$/)

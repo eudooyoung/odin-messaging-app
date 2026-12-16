@@ -1,10 +1,12 @@
 import {
+  getProfileImageDetailController,
   getUserProfileController,
   registerProfileImageController,
   searchUsersController,
   updateUserProfileController,
 } from "@/controllers/user.controller.js";
 import { authenticateAccessToken } from "@/middleware/accessToken.authentication.middleware.js";
+import { validateProfileImageDetailParams } from "@/middleware/profileImageDetail.validation.middleware.js";
 import {
   parseProfileImageMultipart,
   validateRegisterProfileImage,
@@ -25,6 +27,12 @@ userRouter
     registerProfileImageController,
   )
   .get("/", authenticateAccessToken, validateSearchUsers, searchUsersController)
+  .get(
+    "/:handle/profile-image/detail",
+    authenticateAccessToken,
+    validateProfileImageDetailParams,
+    getProfileImageDetailController,
+  )
   .get("/:handle", authenticateAccessToken, getUserProfileController);
 
 export default userRouter;

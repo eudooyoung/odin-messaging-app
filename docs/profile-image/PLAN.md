@@ -60,7 +60,7 @@
 - [ ] S2. 이미지 조회
   - [ ] Backend
     - [x] Signed URL 발급 및 캐시 관리
-    - [ ] 상세 이미지 조회 API
+    - [x] 상세 이미지 조회 API
     - [ ] 기존 API 썸네일 응답 연동
   - [ ] Frontend
     - [ ] 썸네일 API 연동 및 캐시 관리

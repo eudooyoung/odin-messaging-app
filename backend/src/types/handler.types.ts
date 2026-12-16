@@ -8,6 +8,7 @@ import {
   type GetConversationsQuery,
   type GetConversationsResponseBody,
   type GetMessagesResponseBody,
+  type GetProfileImageDetailResponseBody,
   type GetUserProfileResponseBody,
   type LoginInput,
   type LoginResponseBody,
@@ -58,6 +59,14 @@ export type GetUserProfileHandler = RequestHandler<
   Record<string, never>,
   Record<string, never>,
   { userId: number }
+>;
+
+export type GetProfileImageDetailHandler = RequestHandler<
+  { handle: string },
+  GetProfileImageDetailResponseBody,
+  Record<string, never>,
+  Record<string, never>,
+  { userId: number; handle: string }
 >;
 
 export type UpdateUserProfileHandler = RequestHandler<

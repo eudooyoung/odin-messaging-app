@@ -86,6 +86,10 @@ export type RegisterProfileImageResponseBody = {
   thumbnailUrl: string;
 };
 
+export type GetProfileImageDetailResponseBody = {
+  detailUrl: string | null;
+};
+
 export type RegisterProfileImageInput = {
   image: Buffer;
   cropX: number;

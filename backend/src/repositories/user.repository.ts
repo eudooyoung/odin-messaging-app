@@ -59,6 +59,9 @@ export const findUserProfileByHandle = (handle: string) =>
     },
   });
 
+export const findUserImageKeyByHandle = (handle: string) =>
+  prisma.user.findUnique({ where: { handle }, select: { imageKey: true } });
+
 export const updateUserProfile = (userId: number, updateData: UpdateUserProfileInput) =>
   prisma.user.update({
     where: { id: userId },

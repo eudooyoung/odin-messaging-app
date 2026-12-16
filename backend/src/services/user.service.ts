@@ -6,6 +6,7 @@ import { createCloudfrontSignedUrl } from "@/lib/cloudfront";
 import { isHandleUniqueConstraintError } from "@/lib/handleUniqueConstraint.js";
 import { deleteObject, putObject } from "@/lib/s3";
 import {
+  findUserImageKeyByHandle,
   findUserProfileByHandle,
   searchUsers,
   updateUserProfile,
@@ -25,6 +26,15 @@ export const getUserProfileService = async (handle: string) => {
   }
 
   return userProfile;
+};
+
+export const getProfileImageDetailService = async (handle: string) => {
+  const user = await findUserImageKeyByHandle(handle);
+  if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
+
+  const detailUrl =
+    user.imageKey === null ? null : await createCloudfrontSignedUrl(`${user.imageKey}/detail.webp`);
+  return { detailUrl };
 };
 
 export const updateUserProfileService = async (
