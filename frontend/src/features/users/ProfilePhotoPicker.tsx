@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { UploadTimeoutError } from "@/api/apiUpload.ts";
+import { Avatar } from "@/components/Avatar.tsx";
 import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
 import type { AuthUser } from "@/features/auth/auth.type.ts";
 import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
@@ -17,36 +18,6 @@ const timeoutMessage = "Photo upload timed out.";
 function getCurrentSessionUser(queryClient: QueryClient, userId: number) {
   const auth = queryClient.getQueryState<AuthUser | null>(authMeQueryOptions.queryKey);
   return auth?.status === "success" && auth.data?.id === userId ? auth.data : undefined;
-}
-
-function ProfilePhotoAvatar({ thumbnailUrl }: { thumbnailUrl: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (thumbnailUrl && !failed) {
-    return (
-      <img
-        className="absolute inset-0 size-full rounded-full object-cover"
-        src={thumbnailUrl}
-        alt="Profile photo"
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-      />
-    );
-  }
-
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-7.5"
-      viewBox="0 0 30 30"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-    >
-      <circle cx="15" cy="9" r="6" />
-      <path d="M4 27v-2a7 7 0 0 1 7-7h8a7 7 0 0 1 7 7v2" />
-    </svg>
-  );
 }
 
 export function ProfilePhotoPicker({
@@ -199,8 +170,8 @@ export function ProfilePhotoPicker({
         aria-label={photoAction}
         onClick={() => inputRef.current?.click()}
       >
-        <span className="relative grid size-18 place-items-center rounded-full border border-primary-200 bg-[#dceee3] group-hover:bg-primary-100">
-          <ProfilePhotoAvatar key={thumbnailUrl} thumbnailUrl={thumbnailUrl} />
+        <span className="relative">
+          <Avatar size={72} thumbnailUrl={thumbnailUrl} alt="Profile photo" />
           <span className="absolute -right-px -bottom-px grid size-6.5 place-items-center rounded-full border-2 border-primary-50 bg-primary-600 text-white">
             <svg
               aria-hidden="true"

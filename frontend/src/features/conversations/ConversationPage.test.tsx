@@ -1,5 +1,5 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -248,24 +248,54 @@ describe("ConversationPage", () => {
       expect(document.activeElement).toBe(messageInput);
     });
 
-    it("shows the other participant's profile image when available", async () => {
-      const thumbnailUrl = "https://example.com/other-user.jpg";
-      arrangeConversationPageRequests({
-        conversation: {
-          ...defaultConversation,
-          participants: defaultConversation.participants.map((participant) =>
-            participant.id === 2 ? { ...participant, thumbnailUrl } : participant,
-          ),
-        },
-      });
-      queryClient.setQueryData(authMeQueryOptions.queryKey, currentUser);
+    it.each([
+      { situation: "separated by my messages", earlierDate: false, groupStarts: [10, 13] },
+      {
+        situation: "separated by dates and my messages",
+        earlierDate: true,
+        groupStarts: [10, 11, 13],
+      },
+    ])(
+      "shows one thumbnail per incoming group $situation and none in the header",
+      async ({ earlierDate, groupStarts }) => {
+        const thumbnailUrl = "https://example.com/other-user.jpg";
+        const incoming = [10, 11, 13].map((id) => ({
+          ...conversationMessage,
+          id,
+          content: `Incoming ${id}`,
+          createdAt:
+            earlierDate && id === 10 ? "2026-09-03T01:00:00.000Z" : conversationMessage.createdAt,
+        }));
+        const own = {
+          ...conversationMessage,
+          id: 12,
+          sender: { id: currentUser.id, handle: currentUser.handle, displayName: "Current User" },
+        };
+        arrangeConversationPageRequests({
+          conversation: {
+            ...defaultConversation,
+            participants: defaultConversation.participants.map((participant) =>
+              participant.id === 2 ? { ...participant, thumbnailUrl } : participant,
+            ),
+          },
+          messages: [incoming[2]!, own, incoming[1]!, incoming[0]!],
+        });
+        queryClient.setQueryData(authMeQueryOptions.queryKey, currentUser);
 
-      renderConversationPage(queryClient);
+        renderConversationPage(queryClient);
 
-      expect(
-        await screen.findByRole("img", { name: "Other User profile" }),
-      ).toHaveAttribute("src", thumbnailUrl);
-    });
+        await screen.findByText("Incoming 13");
+        const header = screen.getByRole("banner");
+        expect(header.querySelector("img")).not.toBeInTheDocument();
+        const messages = screen.getByRole("region", { name: "Messages" });
+        const avatars = within(messages).getAllByAltText("Other User profile");
+        expect(avatars).toHaveLength(groupStarts.length);
+        avatars.forEach((avatar, index) => {
+          expect(avatar).toHaveAttribute("src", thumbnailUrl);
+          expect(avatar.closest("li")).toHaveTextContent(`Incoming ${groupStarts[index]}`);
+        });
+      },
+    );
 
     it("renders the message list for the route conversation", async () => {
       arrangeConversationPageRequests({

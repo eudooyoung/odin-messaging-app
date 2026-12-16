@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Avatar } from "@/components/Avatar.tsx";
 import { UserFacingErrorMessage } from "@/components/UserFacingErrorMessage.tsx";
 import { MESSAGES_QUERY_ERROR_MESSAGE, messagesQueryOptions } from "./messagesQuery.ts";
 import { useMessagesScroll } from "./useMessagesScroll";
@@ -10,9 +11,10 @@ const MESSAGE_STATE_CLASS_NAME =
 type MessagesProps = {
   conversationId: number;
   currentUserId: number;
+  otherUser?: { id: number; displayName: string; thumbnailUrl: string | null };
 };
 
-export function Messages({ conversationId, currentUserId }: MessagesProps) {
+export function Messages({ conversationId, currentUserId, otherUser }: MessagesProps) {
   const {
     data,
     fetchStatus,
@@ -115,6 +117,14 @@ export function Messages({ conversationId, currentUserId }: MessagesProps) {
           const startsNewDay =
             !previousMessage ||
             new Date(previousMessage.createdAt).toDateString() !== messageDate.toDateString();
+          const showIncomingAvatar = otherUser && otherUser.id === message.sender.id;
+          const continuesIncomingGroup =
+            showIncomingAvatar && !startsNewDay && previousMessage?.sender.id === message.sender.id;
+          const nextMessage = messages[index + 1];
+          const hasNextInGroup =
+            showIncomingAvatar &&
+            nextMessage?.sender.id === message.sender.id &&
+            new Date(nextMessage.createdAt).toDateString() === messageDate.toDateString();
           const dateLabel =
             messageDate.toDateString() === today.toDateString()
               ? "오늘"
@@ -126,7 +136,7 @@ export function Messages({ conversationId, currentUserId }: MessagesProps) {
 
           return (
             <li
-              className={`flex flex-col gap-1 ${isOwnMessage ? "items-end" : "items-start"}`}
+              className={`flex flex-col gap-1 ${continuesIncomingGroup ? "-mt-3" : ""}`}
               key={message.id}
             >
               {startsNewDay && (
@@ -136,14 +146,30 @@ export function Messages({ conversationId, currentUserId }: MessagesProps) {
                   <span aria-hidden="true" className="h-px flex-1 bg-neutral-200" />
                 </div>
               )}
-              <p
-                className={`max-w-[75%] rounded-2xl px-4 py-2.5 wrap-anywhere whitespace-pre-wrap ${isOwnMessage ? "bg-primary-600 text-white" : "bg-neutral-100 text-neutral-900"}`}
+              <div
+                className={`relative flex flex-col gap-1 ${isOwnMessage ? "items-end" : "items-start"} ${showIncomingAvatar ? "pl-8" : ""}`}
               >
-                {message.content}
-              </p>
-              <time className="text-xs text-neutral-500" dateTime={message.createdAt}>
-                {timeLabel}
-              </time>
+                {showIncomingAvatar && !continuesIncomingGroup && (
+                  <span className="absolute top-2.5 left-0">
+                    <Avatar
+                      size={24}
+                      thumbnailUrl={otherUser.thumbnailUrl}
+                      alt={`${otherUser.displayName} profile`}
+                    />
+                  </span>
+                )}
+                <p
+                  className={`max-w-[75%] rounded-2xl px-4 py-2.5 wrap-anywhere whitespace-pre-wrap ${isOwnMessage ? "bg-primary-600 text-white" : "bg-neutral-100 text-neutral-900"}`}
+                >
+                  {message.content}
+                </p>
+                <time
+                  className={hasNextInGroup ? "sr-only" : "text-xs text-neutral-500"}
+                  dateTime={message.createdAt}
+                >
+                  {timeLabel}
+                </time>
+              </div>
             </li>
           );
         })}

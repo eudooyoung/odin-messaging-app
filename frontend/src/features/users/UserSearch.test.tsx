@@ -1,6 +1,6 @@
 import type { UserSearchResult } from "./user.type.ts";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -109,6 +109,11 @@ describe("UserSearch", () => {
       expect(screen.getByText("@first-user")).toBeInTheDocument();
       expect(screen.getByText("Second User")).toBeInTheDocument();
       expect(screen.getByText("@second-user")).toBeInTheDocument();
+      const result = screen.getByRole("option", { name: "Second User @second-user" });
+      expect(within(result).getByAltText("")).toHaveAttribute(
+        "src",
+        "https://example.com/second-user.jpg",
+      );
       await waitFor(() => {
         const requestedQueries = vi.mocked(apiFetch).mock.calls.map(([input]) => {
           const requestUrl = new URL(input.toString(), "http://localhost");
