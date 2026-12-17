@@ -74,7 +74,7 @@ export const updateUserProfile = (userId: number, updateData: UpdateUserProfileI
     },
   });
 
-type ProfileImageUpdate = { created: boolean } | { rejection: unknown };
+type ProfileImageUpdate = { previousImageKey: string | null } | { rejection: unknown };
 
 export const updateUserProfileImage = async (
   userId: number,
@@ -93,7 +93,7 @@ export const updateUserProfileImage = async (
 
         await tx.user.update({ where: { id: userId }, data: { imageKey }, select: { id: true } });
         readyToCommit = true;
-        return { created: previous.imageKey === null };
+        return { previousImageKey: previous.imageKey };
       },
       { isolationLevel: "ReadCommitted" },
     );

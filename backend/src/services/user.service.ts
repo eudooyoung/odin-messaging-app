@@ -144,13 +144,13 @@ export const processProfileImage = async ({
   return { thumbnail, detail };
 };
 
-const deleteUnregisteredProfileImages = async (thumbnailKey: string, detailKey: string) => {
+const deleteUnreferencedProfileImages = async (thumbnailKey: string, detailKey: string) => {
   await Promise.all(
     [thumbnailKey, detailKey].map(async (objectKey) => {
       try {
         await deleteObject(objectKey);
       } catch (error) {
-        console.error("Failed to delete unregistered profile image", objectKey, error);
+        console.error("Failed to delete unreferenced profile image", objectKey, error);
       }
     }),
   );
@@ -180,7 +180,7 @@ const storeProfileImage = async (
   ]);
   const failedWrite = writes.find((result) => result.status === "rejected");
   if (failedWrite) {
-    await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
+    await deleteUnreferencedProfileImages(thumbnailKey, detailKey);
     throw failedWrite.reason;
   }
 
@@ -189,7 +189,7 @@ const storeProfileImage = async (
       error instanceof PrismaClientKnownRequestError &&
       rejectedProfileImageUpdateCodes.has(error.code)
     ) {
-      await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
+      await deleteUnreferencedProfileImages(thumbnailKey, detailKey);
     } else {
       console.error(
         "Profile image registration DB update result is unknown",
@@ -201,11 +201,18 @@ const storeProfileImage = async (
   });
 
   if ("rejection" in update) {
-    await deleteUnregisteredProfileImages(thumbnailKey, detailKey);
+    await deleteUnreferencedProfileImages(thumbnailKey, detailKey);
     throw update.rejection;
   }
 
-  return { created: update.created, thumbnailKey };
+  if (update.previousImageKey !== null) {
+    await deleteUnreferencedProfileImages(
+      `${update.previousImageKey}/thumbnail.webp`,
+      `${update.previousImageKey}/detail.webp`,
+    );
+  }
+
+  return { created: update.previousImageKey === null, thumbnailKey };
 };
 
 export const registerProfileImageService = async (

@@ -156,7 +156,7 @@ describe("PUT /users/me/profile-image", () => {
     ])(
       "stores both WebPs and returns only a signed thumbnail with $status",
       async ({ initiallyRegistered, status }) => {
-        const { userId, profileImage, register, getProfileImage } =
+        const { userId, previousKey, profileImage, register, getProfileImage } =
           await setupRegistration(initiallyRegistered);
 
         const response = await register().expect(status);
@@ -165,7 +165,7 @@ describe("PUT /users/me/profile-image", () => {
         expect(imageKey).toMatch(new RegExp(`^profiles/${userId}/[0-9a-f-]{36}$`));
         expect(legacyImage).toBe(profileImage);
         expect(writtenKeys()).toEqual(variantKeys(imageKey));
-        expect(deletedKeys()).toEqual([]);
+        expect(deletedKeys()).toEqual(previousKey ? variantKeys(previousKey) : []);
         expect(s3Mock.commandCalls(GetObjectCommand)).toHaveLength(0);
 
         const signer = vi.mocked(createCloudfrontSignedUrl);
@@ -221,7 +221,9 @@ describe("PUT /users/me/profile-image", () => {
       expect(getBody<RegisterProfileImageResponseBody>(replacement).thumbnailUrl).toBe(finalUrl);
       expect(getBody<RegisterProfileImageResponseBody>(first).thumbnailUrl).not.toBe(finalUrl);
       expect(new Set(writtenKeys()).size).toBe(4);
-      expect(deletedKeys()).toEqual([]);
+      const firstUrl = getBody<RegisterProfileImageResponseBody>(first).thumbnailUrl;
+      const firstKey = new URL(firstUrl).pathname.slice(1, -"/thumbnail.webp".length);
+      expect(deletedKeys()).toEqual(variantKeys(firstKey));
     });
 
     it("waits for the other write before cleaning up a partial storage failure", async () => {
@@ -278,10 +280,16 @@ describe("PUT /users/me/profile-image", () => {
       expect(vi.mocked(createCloudfrontSignedUrl)).not.toHaveBeenCalled();
     });
 
-    it.each(["COMMIT", "ROLLBACK"] as const)(
-      "preserves files after an unknown DB result and classifies the next request after %s",
-      async (outcome) => {
-        const { register, getProfileImage } = await setupRegistration();
+    it.each([
+      { outcome: "COMMIT", initiallyRegistered: false },
+      { outcome: "ROLLBACK", initiallyRegistered: false },
+      { outcome: "COMMIT", initiallyRegistered: true },
+      { outcome: "ROLLBACK", initiallyRegistered: true },
+    ] as const)(
+      "preserves files after an unknown DB result ($outcome, previously registered=$initiallyRegistered)",
+      async ({ outcome, initiallyRegistered }) => {
+        const { previousKey, register, getProfileImage } =
+          await setupRegistration(initiallyRegistered);
         const previousConnection = new Client({ connectionString: env.dbURL });
         await previousConnection.connect();
         const error = new PrismaClientKnownRequestError("DB update response lost", {
@@ -310,7 +318,7 @@ describe("PUT /users/me/profile-image", () => {
           expect(vi.mocked(createCloudfrontSignedUrl)).not.toHaveBeenCalled();
 
           const retry = register()
-            .expect(outcome === "COMMIT" ? 200 : 201)
+            .expect(outcome === "COMMIT" || initiallyRegistered ? 200 : 201)
             .then((response) => response);
           try {
             await waitForDatabaseLocks(previousConnection, 1);
@@ -326,7 +334,8 @@ describe("PUT /users/me/profile-image", () => {
           expect(writtenKeys()).toEqual(
             [...variantKeys(uncertainPrefix), ...variantKeys(imageKey)].sort(),
           );
-          expect(deletedKeys()).toEqual([]);
+          const supersededKey = outcome === "COMMIT" ? uncertainPrefix : previousKey;
+          expect(deletedKeys()).toEqual(supersededKey ? variantKeys(supersededKey) : []);
         } finally {
           update.mockRestore();
           logError.mockRestore();
@@ -335,24 +344,60 @@ describe("PUT /users/me/profile-image", () => {
       },
     );
 
-    it("retains the committed key and files when signing fails after the update", async () => {
-      const { register, getProfileImage } = await setupRegistration();
-      const signer = vi.mocked(createCloudfrontSignedUrl);
-      signer.mockImplementationOnce(async (thumbnailKey) => {
-        expect.assert(thumbnailKey.endsWith("/thumbnail.webp"));
-        const committedKey = thumbnailKey.slice(0, -"/thumbnail.webp".length);
-        expect((await getProfileImage()).imageKey).toBe(committedKey);
-        throw new Error("Signing failed");
-      });
+    it.each([false, true])(
+      "retains the committed key and files when signing fails (previously registered=%s)",
+      async (initiallyRegistered) => {
+        const { previousKey, register, getProfileImage } =
+          await setupRegistration(initiallyRegistered);
+        const signer = vi.mocked(createCloudfrontSignedUrl);
+        signer.mockImplementationOnce(async (thumbnailKey) => {
+          expect.assert(thumbnailKey.endsWith("/thumbnail.webp"));
+          const committedKey = thumbnailKey.slice(0, -"/thumbnail.webp".length);
+          expect((await getProfileImage()).imageKey).toBe(committedKey);
+          throw new Error("Signing failed");
+        });
 
-      await register().expect(500);
+        await register().expect(500);
 
-      const { imageKey } = await getProfileImage();
-      expect.assert(imageKey);
-      expect(writtenKeys()).toEqual(variantKeys(imageKey));
-      expect(deletedKeys()).toEqual([]);
-      await register().expect(200);
-    });
+        const { imageKey } = await getProfileImage();
+        expect.assert(imageKey);
+        expect(writtenKeys()).toEqual(variantKeys(imageKey));
+        expect(deletedKeys()).toEqual(previousKey ? variantKeys(previousKey) : []);
+        await register().expect(200);
+      },
+    );
+
+    it.each(["thumbnail.webp", "detail.webp", "both"])(
+      "keeps the replacement successful when old object deletion fails (%s)",
+      async (failedVariant) => {
+        const { previousKey, register, getProfileImage } = await setupRegistration(true);
+        expect.assert(previousKey);
+        const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const committedKeysAtDeletion: (string | null)[] = [];
+        s3Mock.on(DeleteObjectCommand).callsFake(async ({ Key }: DeleteObjectCommandInput) => {
+          const { imageKey } = await getProfileImage();
+          committedKeysAtDeletion.push(imageKey);
+          if (failedVariant === "both" || Key?.endsWith(failedVariant)) {
+            throw new Error("S3 deletion failed");
+          }
+          return {};
+        });
+
+        try {
+          const response = await register().expect(200);
+          const { imageKey } = await getProfileImage();
+          expect.assert(imageKey && imageKey !== previousKey);
+          expect(committedKeysAtDeletion).toEqual([imageKey, imageKey]);
+          expect(writtenKeys()).toEqual(variantKeys(imageKey));
+          expect(deletedKeys()).toEqual(variantKeys(previousKey));
+          expect(getBody<RegisterProfileImageResponseBody>(response)).toEqual({
+            thumbnailUrl: signedThumbnailUrl(imageKey),
+          });
+        } finally {
+          logError.mockRestore();
+        }
+      },
+    );
 
     it("keeps the successful files when an earlier attempt's S3 write and delete arrive late", async () => {
       const { register, getProfileImage } = await setupRegistration();
