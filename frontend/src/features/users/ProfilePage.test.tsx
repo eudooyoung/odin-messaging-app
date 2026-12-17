@@ -232,6 +232,63 @@ describe("ProfilePage", () => {
       expect(trigger).toHaveAttribute("aria-expanded", "false");
     });
 
+    it("replaces an existing photo and fetches its new detail after retrying a failed upload", async () => {
+      const previousUrl = "https://cdn.example.test/previous.webp";
+      const previousProfile = { ...baseProfile, thumbnailUrl: previousUrl };
+      const oldDetail = "https://cdn.example.test/old-detail.webp";
+      const newDetail = "https://cdn.example.test/new-detail.webp";
+      let detailUrl = oldDetail;
+      vi.mocked(apiFetch).mockImplementation(async (path) =>
+        path === "/users/current_handle/profile-image/detail"
+          ? jsonResponse({ detailUrl })
+          : profileResponse(previousProfile),
+      );
+      const registration = createDeferred<{ thumbnailUrl: string }>();
+      vi.mocked(registerProfilePhoto)
+        .mockRejectedValueOnce(new ProfileImageRegistrationError(500))
+        .mockReturnValueOnce(registration.promise);
+      vi.stubGlobal(
+        "createImageBitmap",
+        vi.fn().mockResolvedValue({ width: 260, height: 400, close: vi.fn() }),
+      );
+      const user = userEvent.setup();
+      const { container } = renderProfilePage(queryClient);
+      const trigger = await screen.findByRole("button", { name: "Profile photo" });
+      const openDetail = async () => {
+        await user.click(trigger);
+        await user.click(screen.getByRole("button", { name: "View full photo" }));
+        const image = await screen.findByAltText("Full profile photo");
+        fireEvent.load(image);
+        return image;
+      };
+      expect(await openDetail()).toHaveAttribute("src", oldDetail);
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      await user.click(trigger);
+      await user.click(screen.getByRole("button", { name: "Change profile photo" }));
+      const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const file = pngFile("replacement.png");
+      await user.upload(picker, file);
+      await user.click(await screen.findByRole("button", { name: "Save photo" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Photo couldn’t be uploaded.");
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual(previousProfile);
+      expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", previousUrl);
+      await user.click(screen.getByRole("button", { name: "Retry upload" }));
+      expect(screen.getByRole("button", { name: "Uploading..." })).toBeDisabled();
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual(previousProfile);
+      await act(async () => registration.resolve({ thumbnailUrl }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual({
+        ...previousProfile,
+        thumbnailUrl,
+      });
+      await waitFor(() =>
+        expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl),
+      );
+      detailUrl = newDetail;
+      expect(await openDetail()).toHaveAttribute("src", newDetail);
+      expect(apiFetch).toHaveBeenCalledTimes(3);
+    });
+
     it("sends the removal request and keeps the existing thumbnail on 404", async () => {
       const currentProfile = { ...baseProfile, thumbnailUrl };
       const removal = createDeferred<Response>();
@@ -553,16 +610,50 @@ describe("ProfilePage", () => {
       },
     );
 
-    it("closes the modal and discards the selection after a final 401", async () => {
-      mockRegistration();
-      vi.mocked(registerProfilePhoto).mockRejectedValueOnce(new ProfileImageRegistrationError(401));
-      const { user, bitmap, dialog } = await openCrop();
-      await user.click(screen.getByRole("button", { name: "Save photo" }));
-
-      expect(dialog).not.toBeInTheDocument();
-      expect(bitmap.close).toHaveBeenCalledOnce();
-      expect(screen.queryByRole("button", { name: "Retry upload" })).not.toBeInTheDocument();
-    });
+    it.each([200, 401])(
+      "handles a final replacement 401 when session lookup returns %s",
+      async (status) => {
+        const previousProfile = {
+          ...baseProfile,
+          thumbnailUrl: "https://cdn.example.test/previous.webp",
+        };
+        const session = createDeferred<Response>();
+        mockRegistration();
+        vi.mocked(apiFetch).mockImplementation(async (path) =>
+          path === "/auth/me" ? session.promise : profileResponse(previousProfile),
+        );
+        vi.mocked(registerProfilePhoto).mockRejectedValueOnce(
+          new ProfileImageRegistrationError(401),
+        );
+        function AuthObserver() {
+          useQuery({ ...authMeQueryOptions, staleTime: Infinity });
+          return null;
+        }
+        const { user, bitmap, dialog } = await openCrop(<AuthObserver />);
+        await user.click(screen.getByRole("button", { name: "Save photo" }));
+        expect(dialog).toBeVisible();
+        expect(queryClient.getQueryData(profileQueryKey)).toEqual(previousProfile);
+        await act(async () =>
+          session.resolve(
+            status === 401 ? new Response(null, { status }) : jsonResponse(currentUser),
+          ),
+        );
+        if (status === 401) {
+          expect(dialog).not.toBeInTheDocument();
+          expect(bitmap.close).toHaveBeenCalledOnce();
+        } else {
+          expect(dialog).toBeVisible();
+          expect(bitmap.close).not.toHaveBeenCalled();
+          expect(screen.getByRole("button", { name: "Retry upload" })).toBeEnabled();
+          await user.click(screen.getByRole("button", { name: "Retry upload" }));
+          expect(dialog).not.toBeInTheDocument();
+          expect(queryClient.getQueryData(profileQueryKey)).toEqual({
+            ...baseProfile,
+            thumbnailUrl,
+          });
+        }
+      },
+    );
 
     it.each([200, 401])(
       "checks the session after a late refresh 401 and respects the auth query status %s",

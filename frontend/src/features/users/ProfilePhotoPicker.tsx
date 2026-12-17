@@ -142,8 +142,11 @@ export function ProfilePhotoPicker({
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof ProfileImageRegistrationError && error.status === 401) {
-        closeEditor();
-        void queryClient.invalidateQueries({ queryKey: authMeQueryOptions.queryKey, exact: true });
+        setRegistrationError("Photo couldn’t be uploaded.");
+        void queryClient.invalidateQueries(
+          { queryKey: authMeQueryOptions.queryKey, exact: true },
+          { cancelRefetch: false },
+        );
       } else if (error instanceof UploadTimeoutError) {
         setRegistrationError(timeoutMessage);
         // The shared refresh can settle after this registration has timed out.
