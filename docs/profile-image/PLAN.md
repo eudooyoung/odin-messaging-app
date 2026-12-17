@@ -73,9 +73,9 @@
     - [x] 브라우저 통합 검증
     - [x] 독립 audit
 - [ ] S3. 이미지 교체
-  - [ ] Backend
+  - [x] Backend
     - [x] 기존 이미지 객체 삭제 및 실패 처리
-    - [ ] Signed URL 캐시 관리
+    - [x] Signed URL 캐시 관리
   - [ ] Frontend
     - [ ] 이미지 교체 동작 검증 및 보완
   - [ ] 최종 검증

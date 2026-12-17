@@ -2,7 +2,7 @@ import BadRequestError from "@/errors/badRequestError.js";
 import ConflictError from "@/errors/conflictError.js";
 import NotFoundError from "@/errors/notFoundError.js";
 import UnauthorizedError from "@/errors/unauthorizedError.js";
-import { createCloudfrontSignedUrl } from "@/lib/cloudfront";
+import { createCloudfrontSignedUrl, deleteCloudfrontSignedUrl } from "@/lib/cloudfront";
 import { isHandleUniqueConstraintError } from "@/lib/handleUniqueConstraint.js";
 import { deleteObject, putObject } from "@/lib/s3";
 import {
@@ -206,10 +206,11 @@ const storeProfileImage = async (
   }
 
   if (update.previousImageKey !== null) {
-    await deleteUnreferencedProfileImages(
-      `${update.previousImageKey}/thumbnail.webp`,
-      `${update.previousImageKey}/detail.webp`,
-    );
+    const previousThumbnailKey = `${update.previousImageKey}/thumbnail.webp`;
+    const previousDetailKey = `${update.previousImageKey}/detail.webp`;
+    deleteCloudfrontSignedUrl(previousThumbnailKey);
+    deleteCloudfrontSignedUrl(previousDetailKey);
+    await deleteUnreferencedProfileImages(previousThumbnailKey, previousDetailKey);
   }
 
   return { created: update.previousImageKey === null, thumbnailKey };

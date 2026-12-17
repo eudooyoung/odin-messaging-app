@@ -7,6 +7,10 @@ const urlLifetimeMs = 24 * hourMs;
 const maxCacheEntries = 10_000;
 const signedUrls = new Map<string, { url: string; expiresAt: number }>();
 
+export const deleteCloudfrontSignedUrl = (objectKey: string) => {
+  signedUrls.delete(objectKey);
+};
+
 const reuseSignedUrl = (objectKey: string) => {
   const cached = signedUrls.get(objectKey);
   if (!cached || cached.expiresAt - Date.now() <= hourMs) return;

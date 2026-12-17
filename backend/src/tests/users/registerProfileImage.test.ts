@@ -14,6 +14,7 @@ import {
   type PutObjectCommandInput,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/cloudfront-signer";
 import { mockClient } from "aws-sdk-client-mock";
 import { randomUUID } from "crypto";
 import { Client } from "pg";
@@ -24,9 +25,11 @@ import { createAccessTokenCookie } from "../helpers/createAccessTokenCookie";
 import { createTestUser } from "../helpers/createTestUser";
 import { getBody } from "../helpers/getBody";
 
-vi.mock("@/lib/cloudfront", () => ({
+vi.mock("@/lib/cloudfront", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/cloudfront")>()),
   createCloudfrontSignedUrl: vi.fn(),
 }));
+vi.mock("@aws-sdk/cloudfront-signer", () => ({ getSignedUrl: vi.fn() }));
 
 const s3Mock = mockClient(S3Client);
 
@@ -497,6 +500,111 @@ describe("PUT /users/me/profile-image", () => {
         metadata.mockRestore();
         await observer.end();
       }
+    });
+  });
+
+  describe("Signed URL cache", () => {
+    const useSignedUrlCache = async () => {
+      const actual = await vi.importActual<typeof import("@/lib/cloudfront")>("@/lib/cloudfront");
+      vi.mocked(createCloudfrontSignedUrl).mockImplementation(actual.createCloudfrontSignedUrl);
+      let signature = 0;
+      vi.mocked(getSignedUrl)
+        .mockReset()
+        .mockImplementation(({ url }) => {
+          return `${url}?Signature=${++signature}`;
+        });
+      return actual.createCloudfrontSignedUrl;
+    };
+
+    it("reuses the registered thumbnail URL on subsequent lookup", async () => {
+      const { register, getProfileImage } = await setupRegistration();
+      const lookup = await useSignedUrlCache();
+
+      const response = await register().expect(201);
+      const { imageKey } = await getProfileImage();
+      expect.assert(imageKey);
+      expect(await lookup(`${imageKey}/thumbnail.webp`)).toBe(
+        getBody<RegisterProfileImageResponseBody>(response).thumbnailUrl,
+      );
+      expect(getSignedUrl).toHaveBeenCalledOnce();
+    });
+
+    it.each([false, true])(
+      "replaces both old cache entries and caches the new thumbnail (S3 deletion fails=%s)",
+      async (deletionFails) => {
+        const { previousKey, register, getProfileImage } = await setupRegistration(true);
+        expect.assert(previousKey);
+        const lookup = await useSignedUrlCache();
+        const oldKeys = variantKeys(previousKey);
+        const oldUrls = await Promise.all(oldKeys.map(lookup));
+        const unrelatedKey = `profiles/unrelated/${randomUUID()}/thumbnail.webp`;
+        const unrelatedUrl = await lookup(unrelatedKey);
+        if (deletionFails) s3Mock.on(DeleteObjectCommand).rejects(new Error("Deletion failed"));
+        const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+        try {
+          const response = await register().expect(200);
+          const { imageKey } = await getProfileImage();
+          expect.assert(imageKey && imageKey !== previousKey);
+          expect(await lookup(`${imageKey}/thumbnail.webp`)).toBe(
+            getBody<RegisterProfileImageResponseBody>(response).thumbnailUrl,
+          );
+          expect(await lookup(unrelatedKey)).toBe(unrelatedUrl);
+          expect(getSignedUrl).toHaveBeenCalledTimes(4);
+
+          for (const [index, key] of oldKeys.entries()) {
+            expect(await lookup(key)).not.toBe(oldUrls[index]);
+          }
+          expect(getSignedUrl).toHaveBeenCalledTimes(6);
+        } finally {
+          logError.mockRestore();
+        }
+      },
+    );
+
+    it.each(["S3", "DB rejection", "DB unknown"] as const)(
+      "preserves both old cache entries when the replacement fails before confirmed commit (%s)",
+      async (failure) => {
+        const { previousKey, register } = await setupRegistration(true);
+        expect.assert(previousKey);
+        const lookup = await useSignedUrlCache();
+        const oldKeys = variantKeys(previousKey);
+        const oldUrls = await Promise.all(oldKeys.map(lookup));
+        const update = vi.spyOn(userRepository, "updateUserProfileImage");
+        const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const error = new Error("Replacement failed");
+        if (failure === "S3") s3Mock.on(PutObjectCommand).rejects(error);
+        if (failure === "DB rejection") update.mockResolvedValueOnce({ rejection: error });
+        if (failure === "DB unknown") update.mockRejectedValueOnce(error);
+
+        try {
+          await register().expect(500);
+          expect(await Promise.all(oldKeys.map(lookup))).toEqual(oldUrls);
+          expect(getSignedUrl).toHaveBeenCalledTimes(2);
+        } finally {
+          update.mockRestore();
+          logError.mockRestore();
+        }
+      },
+    );
+
+    it("evicts both old URLs even when signing fails after the committed replacement", async () => {
+      const { previousKey, register, getProfileImage } = await setupRegistration(true);
+      expect.assert(previousKey);
+      const lookup = await useSignedUrlCache();
+      const oldKeys = variantKeys(previousKey);
+      const oldUrls = await Promise.all(oldKeys.map(lookup));
+      vi.mocked(getSignedUrl).mockImplementationOnce(() => {
+        throw new Error("Signing failed");
+      });
+
+      await register().expect(500);
+      const { imageKey } = await getProfileImage();
+      expect.assert(imageKey && imageKey !== previousKey);
+      for (const [index, key] of oldKeys.entries()) {
+        expect(await lookup(key)).not.toBe(oldUrls[index]);
+      }
+      expect(getSignedUrl).toHaveBeenCalledTimes(5);
     });
   });
 });
