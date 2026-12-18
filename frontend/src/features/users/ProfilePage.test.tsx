@@ -289,7 +289,7 @@ describe("ProfilePage", () => {
       expect(apiFetch).toHaveBeenCalledTimes(3);
     });
 
-    it("sends the removal request and keeps the existing thumbnail on 404", async () => {
+    it("sends a removal request only after confirming and closes on 204", async () => {
       const currentProfile = { ...baseProfile, thumbnailUrl };
       const removal = createDeferred<Response>();
       vi.mocked(apiFetch).mockImplementation((path) =>
@@ -304,17 +304,36 @@ describe("ProfilePage", () => {
       await user.click(trigger);
       await user.click(screen.getByRole("button", { name: "Remove profile photo" }));
       expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByRole("dialog", { name: "Remove profile photo?" })).toBeVisible();
+      expect(apiFetch).not.toHaveBeenCalledWith("/users/me/profile-image", expect.anything());
+      await user.click(screen.getByRole("button", { name: "Remove photo" }));
       expect(apiFetch).toHaveBeenCalledWith("/users/me/profile-image", {
         method: "DELETE",
         signal: expect.any(AbortSignal),
       });
 
-      await act(async () => removal.resolve(new Response(null, { status: 404 })));
+      await act(async () => removal.resolve(new Response(null, { status: 204 })));
 
-      expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
-      expect(queryClient.getQueryData(profileQueryKey)).toEqual(currentProfile);
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+
+    it.each(["Cancel", "Close", "Escape"])(
+      "dismisses the confirmation via %s without deleting",
+      async (action) => {
+        vi.mocked(apiFetch).mockResolvedValue(profileResponse({ ...baseProfile, thumbnailUrl }));
+        const user = userEvent.setup();
+        renderProfilePage(queryClient);
+        const trigger = await screen.findByRole("button", { name: "Profile photo" });
+        await user.click(trigger);
+        await user.click(screen.getByRole("button", { name: "Remove profile photo" }));
+        const dialog = screen.getByRole("dialog", { name: "Remove profile photo?" });
+        if (action === "Escape") fireEvent(dialog, new Event("cancel", { cancelable: true }));
+        else await user.click(screen.getByRole("button", { name: action }));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+        expect(apiFetch).not.toHaveBeenCalledWith("/users/me/profile-image", expect.anything());
+      },
+    );
 
     it("reports an invalid format below the photo action without saving the profile", async () => {
       vi.mocked(apiFetch).mockResolvedValue(profileResponse(baseProfile));

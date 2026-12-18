@@ -4,6 +4,7 @@ import { UploadTimeoutError } from "@/api/apiUpload.ts";
 import { Avatar } from "@/components/Avatar.tsx";
 import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
 import type { AuthUser } from "@/features/auth/auth.type.ts";
+import { ProfilePhotoRemoveDialog } from "./ProfilePhotoRemoveDialog.tsx";
 import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
 import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
@@ -40,6 +41,7 @@ export function ProfilePhotoPicker({
   const menuRegion = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const firstAction = useRef<HTMLButtonElement>(null);
+  const [removalOpen, setRemovalOpen] = useState(false);
   const activeRemoval = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const bitmap = useRef<ImageBitmap | null>(null);
@@ -68,6 +70,7 @@ export function ProfilePhotoPicker({
 
       discardSessionPhoto();
       setMenuOpen(false);
+      setRemovalOpen(false);
       setEditor(null);
       setError(null);
       setRegistrationError(null);
@@ -188,6 +191,11 @@ export function ProfilePhotoPicker({
     trigger.current?.focus();
   };
 
+  const closeRemoval = () => {
+    setRemovalOpen(false);
+    trigger.current?.focus();
+  };
+
   const removePhoto = async () => {
     if (activeRemoval.current || !getCurrentSessionUser(queryClient, userId)) return;
     const controller = new AbortController();
@@ -195,6 +203,7 @@ export function ProfilePhotoPicker({
     setError(null);
     try {
       await removeProfilePhoto(controller.signal);
+      if (!controller.signal.aborted) closeRemoval();
     } catch {
       if (!controller.signal.aborted) setError("Photo couldn’t be removed.");
     } finally {
@@ -306,7 +315,7 @@ export function ProfilePhotoPicker({
                   className={`${actionClass} text-danger-700`}
                   onClick={() => {
                     closeMenu();
-                    void removePhoto();
+                    setRemovalOpen(true);
                   }}
                 >
                   <PhotoActionIcon action="remove" />
@@ -326,6 +335,9 @@ export function ProfilePhotoPicker({
         <p id={feedbackId} className="text-center text-sm text-danger-700" role="alert">
           {error}
         </p>
+      )}
+      {removalOpen && (
+        <ProfilePhotoRemoveDialog onCancel={closeRemoval} onConfirm={() => void removePhoto()} />
       )}
       {editor && (
         <ProfilePhotoCropDialog
