@@ -44,7 +44,6 @@ describe("MessageComposer", () => {
           id: 1,
           handle: "current-user",
           displayName: "Current User",
-          profileImage: null,
         },
         createdAt: "2026-09-08T01:00:00.000Z",
       };
@@ -93,7 +92,6 @@ describe("MessageComposer", () => {
           id: 1,
           handle: "current-user",
           displayName: "Current User",
-          profileImage: null,
         },
         createdAt: "2026-09-08T01:00:00.000Z",
       };
@@ -141,7 +139,6 @@ describe("MessageComposer", () => {
           id: 1,
           handle: "current-user",
           displayName: "Current User",
-          profileImage: null,
         },
         createdAt: "2026-09-08T01:00:00.000Z",
       });
@@ -235,7 +232,6 @@ describe("MessageComposer", () => {
           id: 1,
           handle: "current-user",
           displayName: "Current User",
-          profileImage: null,
         },
         createdAt: "2026-09-08T01:00:00.000Z",
       });

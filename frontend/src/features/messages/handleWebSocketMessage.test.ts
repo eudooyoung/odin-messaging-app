@@ -11,7 +11,6 @@ const existingMessage = {
     id: 1,
     handle: "current-user",
     displayName: "Current User",
-    profileImage: null,
   },
   createdAt: "2026-09-08T01:00:00.000Z",
 };
@@ -23,7 +22,6 @@ const receivedMessage = {
     id: 2,
     handle: "other-user",
     displayName: "Other User",
-    profileImage: null,
   },
   createdAt: "2026-09-08T02:00:00.000Z",
 };
@@ -176,7 +174,7 @@ describe("handleWebSocketMessage", () => {
         },
       },
     },
-    ...(["id", "handle", "displayName", "profileImage"] as const).map((missingSenderField) => ({
+    ...(["id", "handle", "displayName"] as const).map((missingSenderField) => ({
       caseName: `the sender ${missingSenderField} is missing`,
       receivedEvent: {
         type: "message.created",

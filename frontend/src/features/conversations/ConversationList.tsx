@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { NavLink } from "react-router";
+import { Avatar } from "@/components/Avatar.tsx";
 import { UserFacingErrorMessage } from "@/components/UserFacingErrorMessage.tsx";
 import {
   CONVERSATIONS_QUERY_ERROR_MESSAGE,
@@ -59,11 +60,14 @@ export function ConversationList() {
           >
             <NavLink
               className={({ isActive }) =>
-                `group grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-3 transition-colors focus-visible:bg-primary-50 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none focus-visible:ring-inset ${isActive ? "bg-primary-50 ring-1 ring-primary-200 ring-inset" : "hover:bg-primary-50/50"}`
+                `group grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-1.5 gap-y-1 py-3 pr-1.5 pl-3 transition-colors focus-visible:bg-primary-50 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none focus-visible:ring-inset ${isActive ? "bg-primary-50 ring-1 ring-primary-200 ring-inset" : "hover:bg-primary-50/50"}`
               }
               end
               to={`/conversations/${conversation.id}`}
             >
+              <span className="row-span-2 self-center">
+                <Avatar size={40} thumbnailUrl={conversation.otherUser.thumbnailUrl} />
+              </span>
               <h2 className="min-w-0 truncate font-heading text-sm font-semibold text-neutral-900">
                 {conversation.otherUser.displayName}
               </h2>

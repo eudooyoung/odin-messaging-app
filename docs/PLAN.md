@@ -1,5 +1,7 @@
 # Messaging App — Project Plan
 
+제품 의도와 공통 계약의 기준 문서다. MVP 이후 S3 프로필 이미지 기능의 계획은 [profile-image/PLAN.md](profile-image/PLAN.md), 상세 계약은 [profile-image/specs/upload.md](profile-image/specs/upload.md)에 있다. 실제 운영 구성은 [INFRA.md](INFRA.md)를 참고한다.
+
 ## 1. 프로젝트 목표 / MVP 범위
 
 - Leaves는 Node.js / TypeScript + React 기반 1:1 실시간 메시징 애플리케이션이다. Frontend와 backend를 분리하며 REST로 조회·저장하고 WebSocket으로 새 메시지를 전달한다.
@@ -74,6 +76,8 @@
 | POST /conversations/{id}/messages | { content } → 201 { id, content, sender, createdAt } |
 | GET /conversations/{id}/messages | { messages: [{ id, content, sender, createdAt }], nextCursor }; createdAt DESC, id DESC, messageId cursor |
 
+- 가입 입력은 `username`을 trim한 뒤 1~30자, `displayName`을 trim한 뒤 1~50자, `password`는 trim 없이 12~128자로 검증한다. 검증 실패는 400이고 중복 username의 409 오류 코드는 `USERNAME_ALREADY_EXISTS`다.
+- 서버는 가입 요청 안에서 이미 시도한 handle을 재사용하지 않는다. handle 고유 제약 충돌 시 새 handle로 시도하며 최초 시도를 포함해 최대 5회다. 마지막 시도에서도 충돌하면 Prisma `P2002`를 전파한다.
 - participants, otherUser, sender는 모두 위 공개 identity shape를 사용한다. GET public profile과 PATCH self profile response는 서로 다른 계약이다.
 - Conversation 생성은 Serializable transaction으로 기존 대화 조회부터 생성까지 처리한다. 동시 충돌은 제한적으로 재시도해 같은 사용자 쌍의 중복 대화를 방지한다.
 - Message 저장과 Conversation.lastActivityAt 갱신은 같은 transaction에서 처리한다. 갱신 실패 시 메시지 저장도 rollback한다.
@@ -85,6 +89,7 @@
 - WebSocket 연결·재연결 시 REST message query로 놓친 메시지를 복구한다. 캐시 반영은 중복을 막고 createdAt DESC, id DESC 순서를 유지한다.
 - 일반 기능 API는 로그인이 필요하다. /auth/me, /users/*, /conversations/*는 인증이 필요하고, 대화·메시지는 participant만 접근한다. 프로필 수정은 본인만 가능하다.
 - Frontend는 앱 진입점에서 QueryClientProvider가 RouterProvider를 감싼다. 인증 source of truth는 GET /auth/me와 ["auth", "me"] query다.
+- 로그인과 가입 화면은 게스트 전용이며, 메시징과 프로필 화면은 로그인 후 접근한다. 접근 제어가 사용하는 인증 조회가 진행 중이면 로딩 상태를 표시한다.
 - 공통 HTTP client는 credentials를 포함한다. 일반 요청의 401은 공유 refresh 요청으로 복구하고 원 요청을 한 번만 재시도한다. refresh의 401과 일시적 non-401 실패는 구분한다. 로그아웃 또는 인증 종료 시 이전 사용자의 비인증 cache를 비운다.
 - ProfilePage는 현재 handle로 공개 profile을 조회한다. PATCH 성공 시 auth cache와 새 handle의 public profile cache를 동기화하고 이전 handle profile refetch 및 오래된 auth refetch가 저장 결과를 덮지 못하게 한다.
 
@@ -126,6 +131,8 @@
 ### Post-MVP
 
 - 이전 session에서 시작한 pending mutation·refresh가 session 전환 후 cache·navigation·cookie에 영향을 주지 않도록 방어.
+- 프로필 이미지 관리: Backend의 multipart 이미지 등록·교체, 비공개 AWS S3 저장, CloudFront Signed URL 조회 및 삭제 기능 개발과 로컬 통합 검증 완료. [기능 계획](profile-image/PLAN.md) 및 [상세 명세](profile-image/specs/) 참조. 운영 환경 전환과 기존 이미지 데이터 이전은 후속 배포 작업으로 이관.
+- EC2 배포 아키텍처 설계 및 운영 환경 전환: 기존 Render·Netlify·Neon 환경은 임시 데모로 유지한다. 기존 서비스 데이터 보존·이전, 프로필 이미지 데이터 이전 및 기존 컬럼 제거, 운영 인증 구성·최종 검증, 불필요한 기존 인프라 정리를 포함한다. 세부 아키텍처와 Terraform 도입 여부는 후속 설계에서 결정한다.
 
 ### Optional maintenance
 

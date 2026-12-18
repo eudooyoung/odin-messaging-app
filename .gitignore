@@ -1,6 +1,12 @@
-# graft's local graph cache — regenerable, not committed (run `graft build`).
-/graft/
+# Graft local graph cache
+/.trail/cache/
 
 # Archify
 .archify/
 docs/architecture/*.delivery.json
+
+# Local session handoff
+/docs/HANDOFF.md
+
+# Local experiment artifacts
+/artifacts/

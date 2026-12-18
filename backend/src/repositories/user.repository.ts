@@ -55,9 +55,12 @@ export const findUserProfileByHandle = (handle: string) =>
       handle: true,
       displayName: true,
       bio: true,
-      profileImage: true,
+      imageKey: true,
     },
   });
+
+export const findUserImageKeyByHandle = (handle: string) =>
+  prisma.user.findUnique({ where: { handle }, select: { imageKey: true } });
 
 export const updateUserProfile = (userId: number, updateData: UpdateUserProfileInput) =>
   prisma.user.update({
@@ -68,9 +71,38 @@ export const updateUserProfile = (userId: number, updateData: UpdateUserProfileI
       handle: true,
       displayName: true,
       bio: true,
-      profileImage: true,
     },
   });
+
+type ProfileImageUpdate = { previousImageKey: string | null } | { rejection: unknown };
+
+export const updateUserProfileImage = async (
+  userId: number,
+  imageKey: string | null,
+): Promise<ProfileImageUpdate> => {
+  let readyToCommit = false;
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        // A concurrent registration must read the previous key after it acquires the lock.
+        const [previous] = await tx.$queryRaw<{ imageKey: string | null }[]>`
+          SELECT "imageKey" FROM "User" WHERE id = ${userId} FOR UPDATE
+        `;
+        if (!previous) return { rejection: new Error("Profile image update user not found") };
+
+        await tx.user.update({ where: { id: userId }, data: { imageKey }, select: { id: true } });
+        readyToCommit = true;
+        return { previousImageKey: previous.imageKey };
+      },
+      { isolationLevel: "ReadCommitted" },
+    );
+  } catch (error) {
+    // After the callback succeeds, a failed commit response may hide a committed update.
+    if (readyToCommit) throw error;
+    return { rejection: error };
+  }
+};
 
 export const searchUsers = (query: string, currentUserId: number) =>
   prisma.user.findMany({
@@ -84,6 +116,6 @@ export const searchUsers = (query: string, currentUserId: number) =>
     select: {
       handle: true,
       displayName: true,
-      profileImage: true,
+      imageKey: true,
     },
   });

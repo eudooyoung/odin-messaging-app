@@ -14,7 +14,6 @@ describe("updateUserProfile", () => {
       handle: "updated-handle",
       displayName: "Updated User",
       bio: "Updated bio",
-      profileImage: "https://example.com/updated-profile.jpg",
     } satisfies UpdateUserProfileInput;
     const updatedProfile = {
       username: "current-user",

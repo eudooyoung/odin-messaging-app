@@ -5,6 +5,7 @@ import { authMeQueryOptions } from "@/features/auth/authMeQuery.ts";
 import type { AuthUser } from "@/features/auth/auth.type.ts";
 import { conversationsQueryOptions } from "@/features/conversations/conversationsQuery.ts";
 import { createConversation } from "@/features/conversations/createConversation.ts";
+import { ProfilePhoto } from "./ProfilePhoto.tsx";
 import { USER_PROFILE_QUERY_ERROR_MESSAGE, userProfileQueryOptions } from "./userProfileQuery.ts";
 
 export function UserProfilePage() {
@@ -81,13 +82,13 @@ export function UserProfilePage() {
           <div className="mx-auto w-full max-w-2xl px-4 py-8 md:px-8 md:py-10">
             <div className="flex flex-col gap-6 rounded-lg border border-primary-200 bg-primary-50 p-4 md:p-6">
               <div className="flex min-w-0 items-center gap-5">
-                {profile.profileImage && (
-                  <img
-                    className="h-20 w-20 shrink-0 rounded-full object-cover"
-                    src={profile.profileImage}
-                    alt={`${profile.displayName} profile`}
-                  />
-                )}
+                <ProfilePhoto
+                  ownerId={isCurrentUserProfile ? profile.id : undefined}
+                  handle={profile.handle}
+                  size={80}
+                  thumbnailUrl={profile.thumbnailUrl}
+                  alt={`${profile.displayName} profile`}
+                />
                 <div className="flex min-w-0 flex-col gap-2">
                   <p className="text-sm wrap-break-word text-neutral-500">@{profile.handle}</p>
                 </div>

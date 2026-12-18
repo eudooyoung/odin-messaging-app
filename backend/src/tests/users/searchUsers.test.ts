@@ -1,11 +1,17 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "@/app.js";
 import { createAccessTokenCookie } from "@/tests/helpers/createAccessTokenCookie.js";
 import { createTestUser } from "@/tests/helpers/createTestUser.js";
 import { getBody } from "@/tests/helpers/getBody.js";
 import "@/tests/integration.setup.js";
 import type { SearchUsersResponseBody } from "@/types/api.types.js";
+
+vi.mock("@/lib/cloudfront.js", () => ({
+  createCloudfrontSignedUrl: vi.fn((key: string) =>
+    Promise.resolve(`https://cdn.example.test/${key}?Signature=test`),
+  ),
+}));
 
 describe("GET /users?query=", () => {
   it("returns users whose handle or display name contains the query", async () => {
@@ -21,11 +27,13 @@ describe("GET /users?query=", () => {
       displayName: "First Match",
       profileImage: null,
     });
+    const imageKey = "profiles/22/8fbeb0b0-de1e-43b7-8bc6-c9bb048cf26b";
     const displayNameMatch = await createTestUser({
       username: "display-name-match",
       handle: "display_name_match_handle",
       displayName: "Alexandra Lee",
       profileImage: "https://example.com/alexandra.jpg",
+      imageKey,
     });
     await createTestUser({
       username: "alex-username-only",
@@ -49,12 +57,12 @@ describe("GET /users?query=", () => {
         {
           handle: handleMatch.handle,
           displayName: handleMatch.displayName,
-          profileImage: handleMatch.profileImage,
+          thumbnailUrl: null,
         },
         {
           handle: displayNameMatch.handle,
           displayName: displayNameMatch.displayName,
-          profileImage: displayNameMatch.profileImage,
+          thumbnailUrl: `https://cdn.example.test/${imageKey}/thumbnail.webp?Signature=test`,
         },
       ]),
     );
@@ -87,7 +95,7 @@ describe("GET /users?query=", () => {
       {
         handle: otherUser.handle,
         displayName: otherUser.displayName,
-        profileImage: otherUser.profileImage,
+        thumbnailUrl: null,
       },
     ]);
   });

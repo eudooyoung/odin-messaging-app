@@ -21,7 +21,7 @@ describe("getConversationsService", () => {
       id: 2,
       handle: "other_user",
       displayName: "Other User",
-      profileImage: "https://example.com/other-user.jpg",
+      imageKey: null,
     };
     const lastMessage = {
       id: 3,
@@ -48,7 +48,12 @@ describe("getConversationsService", () => {
       conversations: [
         {
           id: 10,
-          otherUser,
+          otherUser: {
+            id: otherUser.id,
+            handle: otherUser.handle,
+            displayName: otherUser.displayName,
+            thumbnailUrl: null,
+          },
           lastMessage,
           lastActivityAt,
         },
@@ -68,7 +73,7 @@ describe("getConversationsService", () => {
           id,
           handle: `user_${id}`,
           displayName: `User ${id}`,
-          profileImage: null,
+          imageKey: null,
         },
       ],
       messages: [
@@ -90,7 +95,12 @@ describe("getConversationsService", () => {
     expect(result).toEqual({
       conversations: repositoryConversations.slice(0, limit).map((conversation) => ({
         id: conversation.id,
-        otherUser: conversation.participants[0],
+        otherUser: {
+          id: conversation.id,
+          handle: `user_${conversation.id}`,
+          displayName: `User ${conversation.id}`,
+          thumbnailUrl: null,
+        },
         lastMessage: conversation.messages[0],
         lastActivityAt: conversation.lastActivityAt,
       })),

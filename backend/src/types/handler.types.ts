@@ -1,25 +1,29 @@
 import type { RequestHandler } from "express";
-import type {
-  ConversationResponseBody,
-  CreateConversationInput,
-  CreateConversationResponseBody,
-  CreateMessageInput,
-  CreateMessageResponseBody,
-  GetConversationsQuery,
-  GetConversationsResponseBody,
-  GetMessagesResponseBody,
-  GetUserProfileResponseBody,
-  LoginInput,
-  LoginResponseBody,
-  LogoutResponseBody,
-  MeResponseBody,
-  RefreshResponseBody,
-  RegisterInput,
-  RegisterResponseBody,
-  SearchUsersQuery,
-  SearchUsersResponseBody,
-  UpdateUserProfileInput,
-  UserProfileResponseBody,
+import {
+  type ConversationResponseBody,
+  type CreateConversationInput,
+  type CreateConversationResponseBody,
+  type CreateMessageInput,
+  type CreateMessageResponseBody,
+  type DeleteProfileImageResponseBody,
+  type GetConversationsQuery,
+  type GetConversationsResponseBody,
+  type GetMessagesResponseBody,
+  type GetProfileImageDetailResponseBody,
+  type GetUserProfileResponseBody,
+  type LoginInput,
+  type LoginResponseBody,
+  type LogoutResponseBody,
+  type MeResponseBody,
+  type RefreshResponseBody,
+  type RegisterInput,
+  type RegisterProfileImageInput,
+  type RegisterProfileImageResponseBody,
+  type RegisterResponseBody,
+  type SearchUsersQuery,
+  type SearchUsersResponseBody,
+  type UpdateUserProfileInput,
+  type UserProfileResponseBody,
 } from "./api.types";
 
 export type RegisterHandler = RequestHandler<
@@ -58,6 +62,14 @@ export type GetUserProfileHandler = RequestHandler<
   { userId: number }
 >;
 
+export type GetProfileImageDetailHandler = RequestHandler<
+  { handle: string },
+  GetProfileImageDetailResponseBody,
+  Record<string, never>,
+  Record<string, never>,
+  { userId: number; handle: string }
+>;
+
 export type UpdateUserProfileHandler = RequestHandler<
   Record<string, never>,
   UserProfileResponseBody,
@@ -72,6 +84,14 @@ export type SearchUsersHandler = RequestHandler<
   Record<string, never>,
   SearchUsersQuery,
   { userId: number; query: string }
+>;
+
+export type RegisterProfileImageHandler = RequestHandler<
+  Record<string, never>,
+  RegisterProfileImageResponseBody,
+  RegisterProfileImageInput,
+  Record<string, never>,
+  { userId: number }
 >;
 
 export type CreateConversationHandler = RequestHandler<
@@ -117,4 +137,12 @@ export type GetMessagesHandler = RequestHandler<
     cursor?: number;
     limit?: number;
   }
+>;
+
+export type DeleteProfileImageHandler = RequestHandler<
+  Record<string, never>,
+  DeleteProfileImageResponseBody,
+  Record<string, never>,
+  Record<string, never>,
+  { userId: number }
 >;

@@ -137,7 +137,6 @@ describe("new message WebSocket push", () => {
       id: currentUser.id,
       handle: currentUser.handle,
       displayName: currentUser.displayName,
-      profileImage: currentUser.profileImage,
     });
   });
 

@@ -9,6 +9,10 @@ export const envSchema = z
     DATABASE_URL: z.string().min(1),
     TEST_DATABASE_URL: z.string().min(1).optional(),
     FRONTEND_ORIGIN: z.url().optional(),
+    S3_BUCKET: z.string().min(1),
+    CLOUDFRONT_DOMAIN: z.string().min(1),
+    CLOUDFRONT_KEY_PAIR_ID: z.string().min(1),
+    CLOUDFRONT_PRIVATE_KEY_PATH: z.string().min(1),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === "test" && !env.TEST_DATABASE_URL) {

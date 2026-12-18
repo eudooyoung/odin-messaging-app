@@ -1,6 +1,6 @@
 import { apiFetch } from "@/api/apiFetch.ts";
 import { UserFacingError } from "@/api/UserFacingError.ts";
-import type { ConversationDetail } from "./conversation.type.ts";
+import type { CreatedConversation } from "./conversation.type.ts";
 
 export async function createConversation(targetHandle: string) {
   const response = await apiFetch("/conversations", {
@@ -21,5 +21,5 @@ export async function createConversation(targetHandle: string) {
     throw new UserFacingError("Failed to create conversation");
   }
 
-  return response.json() as Promise<ConversationDetail>;
+  return response.json() as Promise<CreatedConversation>;
 }

@@ -4,7 +4,7 @@ import { apiFetch } from "@/api/apiFetch.ts";
 import { UserFacingError } from "@/api/UserFacingError.ts";
 import { createTestQueryClient } from "@/tests/createTestQueryClient.ts";
 import { jsonResponse } from "@/tests/jsonResponse.ts";
-import type { PublicUserIdentity } from "@/features/users/user.type.ts";
+import type { ConversationParticipant } from "./conversation.type.ts";
 import {
   CONVERSATIONS_QUERY_ERROR_MESSAGE,
   conversationsQueryOptions,
@@ -34,7 +34,7 @@ describe("conversationsQueryOptions", () => {
             id: 2,
             handle: "other-user",
             displayName: "Other User",
-            profileImage: null,
+            thumbnailUrl: null,
           },
           lastMessage: {
             id: 10,
@@ -59,7 +59,9 @@ describe("conversationsQueryOptions", () => {
       pages: 2,
     });
 
-    expectTypeOf(result.pages[0]!.conversations[0]!.otherUser).toEqualTypeOf<PublicUserIdentity>();
+    expectTypeOf(
+      result.pages[0]!.conversations[0]!.otherUser,
+    ).toEqualTypeOf<ConversationParticipant>();
     expect(conversationsQueryOptions.queryKey).toEqual(["conversations"]);
     expect(conversationsQueryOptions.initialPageParam).toBeNull();
     expect(apiFetch).toHaveBeenCalledTimes(2);

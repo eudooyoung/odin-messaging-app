@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { Avatar } from "@/components/Avatar.tsx";
 import { UserFacingErrorMessage } from "@/components/UserFacingErrorMessage.tsx";
+import { userProfileQueryOptions } from "./userProfileQuery.ts";
 import type { UserSearchResult } from "./user.type.ts";
 import { USERS_QUERY_ERROR_MESSAGE, usersQueryOptions } from "./usersQuery.ts";
 
@@ -10,21 +12,19 @@ const RECENT_USERS_STORAGE_KEY = "messaging-app:recent-users";
 const MAX_RECENT_USERS = 5;
 const getUserSearchOptionId = (index: number) => `user-search-option-${index}`;
 
-const isUserSearchOption = (value: unknown): value is UserSearchResult => {
+type RecentUser = Pick<UserSearchResult, "handle" | "displayName">;
+
+const isRecentUser = (value: unknown): value is RecentUser => {
   if (typeof value !== "object" || value === null) {
     return false;
   }
 
   const user = value as Record<string, unknown>;
 
-  return (
-    typeof user.handle === "string" &&
-    typeof user.displayName === "string" &&
-    (typeof user.profileImage === "string" || user.profileImage === null)
-  );
+  return typeof user.handle === "string" && typeof user.displayName === "string";
 };
 
-const loadRecentUsers = (): UserSearchResult[] => {
+const loadRecentUsers = (): RecentUser[] => {
   try {
     const storedUsers = localStorage.getItem(RECENT_USERS_STORAGE_KEY);
     if (!storedUsers) {
@@ -34,14 +34,17 @@ const loadRecentUsers = (): UserSearchResult[] => {
     const parsedUsers: unknown = JSON.parse(storedUsers);
 
     return Array.isArray(parsedUsers)
-      ? parsedUsers.filter(isUserSearchOption).slice(0, MAX_RECENT_USERS)
+      ? parsedUsers
+          .filter(isRecentUser)
+          .slice(0, MAX_RECENT_USERS)
+          .map(({ handle, displayName }) => ({ handle, displayName }))
       : [];
   } catch {
     return [];
   }
 };
 
-const storeRecentUsers = (users: UserSearchResult[]) => {
+const storeRecentUsers = (users: RecentUser[]) => {
   try {
     localStorage.setItem(RECENT_USERS_STORAGE_KEY, JSON.stringify(users));
   } catch {
@@ -49,9 +52,14 @@ const storeRecentUsers = (users: UserSearchResult[]) => {
   }
 };
 
+function RecentUserAvatar({ handle }: { handle: string }) {
+  const { data: profile } = useQuery({ ...userProfileQueryOptions(handle), enabled: false });
+  return <Avatar size={24} thumbnailUrl={profile?.thumbnailUrl ?? null} />;
+}
+
 export function UserSearch() {
   const [query, setQuery] = useState("");
-  const [recentUsers, setRecentUsers] = useState<UserSearchResult[]>(loadRecentUsers);
+  const [recentUsers, setRecentUsers] = useState<RecentUser[]>(loadRecentUsers);
   const [activeOptionIndex, setActiveOptionIndex] = useState(-1);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -101,17 +109,17 @@ export function UserSearch() {
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [isDropdownOpen]);
 
-  const selectUser = (user: UserSearchResult) => {
+  const selectUser = ({ handle, displayName }: RecentUser) => {
     const updatedRecentUsers = [
-      user,
-      ...recentUsers.filter((recentUser) => recentUser.handle !== user.handle),
+      { handle, displayName },
+      ...recentUsers.filter((recentUser) => recentUser.handle !== handle),
     ].slice(0, MAX_RECENT_USERS);
 
     setRecentUsers(updatedRecentUsers);
     storeRecentUsers(updatedRecentUsers);
     setIsDropdownOpen(false);
     setActiveOptionIndex(-1);
-    navigate(`/users/${encodeURIComponent(user.handle)}`);
+    navigate(`/users/${encodeURIComponent(handle)}`);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -197,7 +205,7 @@ export function UserSearch() {
                     <button
                       aria-label={`${user.displayName} @${user.handle}`}
                       aria-selected={activeOptionIndex === index}
-                      className={`flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-neutral-100 focus-visible:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none focus-visible:ring-inset ${activeOptionIndex === index ? "bg-neutral-100" : ""}`}
+                      className={`flex w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-neutral-100 focus-visible:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none focus-visible:ring-inset ${activeOptionIndex === index ? "bg-neutral-100" : ""}`}
                       id={getUserSearchOptionId(index)}
                       ref={(option) => {
                         optionRefs.current[index] = option;
@@ -207,6 +215,11 @@ export function UserSearch() {
                       type="button"
                       onClick={() => selectUser(user)}
                     >
+                      {hasQuery ? (
+                        <Avatar size={24} thumbnailUrl={users?.[index]?.thumbnailUrl ?? null} />
+                      ) : (
+                        <RecentUserAvatar handle={user.handle} />
+                      )}
                       <span
                         className={`min-w-0 truncate text-sm font-medium transition-colors ${activeOptionIndex === index ? "text-primary-600" : "text-neutral-900"}`}
                       >

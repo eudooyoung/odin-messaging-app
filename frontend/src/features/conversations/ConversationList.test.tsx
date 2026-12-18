@@ -1,5 +1,5 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ describe("ConversationList", () => {
       id: 2,
       handle: "first-handle",
       displayName: "First User",
-      profileImage: null,
+      thumbnailUrl: null,
     },
     lastMessage: {
       id: 10,
@@ -39,7 +39,7 @@ describe("ConversationList", () => {
       id: 3,
       handle: "second-handle",
       displayName: "Second User",
-      profileImage: null,
+      thumbnailUrl: null,
     },
     lastMessage: null,
     lastActivityAt: "2026-09-03T02:30:00.000Z",
@@ -92,14 +92,20 @@ describe("ConversationList", () => {
     });
 
     it("renders conversation details and links", async () => {
+      const thumbnailUrl = "https://cdn.example.test/first.webp";
+      const withThumbnail = {
+        ...firstConversation,
+        otherUser: { ...firstConversation.otherUser, thumbnailUrl },
+      };
       vi.mocked(apiFetch).mockResolvedValue(
-        createConversationsResponse([firstConversation, secondConversation], null),
+        createConversationsResponse([withThumbnail, secondConversation], null),
       );
       renderConversationList(queryClient);
 
       const firstConversationLink = await screen.findByRole("link", { name: /First User/ });
       const secondConversationLink = screen.getByRole("link", { name: /Second User/ });
 
+      expect(within(firstConversationLink).getByAltText("")).toHaveAttribute("src", thumbnailUrl);
       expect(firstConversationLink).toHaveAttribute("href", "/conversations/1");
       expect(firstConversationLink).toHaveTextContent("First User");
       expect(firstConversationLink).toHaveTextContent("Latest message");

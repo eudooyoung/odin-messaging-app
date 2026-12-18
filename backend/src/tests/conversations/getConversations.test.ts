@@ -1,5 +1,5 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "@/app.js";
 import { prisma } from "@/lib/prisma.js";
 import { createAccessTokenCookie } from "@/tests/helpers/createAccessTokenCookie.js";
@@ -8,6 +8,12 @@ import { createTestUser } from "@/tests/helpers/createTestUser.js";
 import { getBody } from "@/tests/helpers/getBody.js";
 import "@/tests/integration.setup.js";
 import type { GetConversationsResponseBody } from "@/types/api.types.js";
+
+vi.mock("@/lib/cloudfront.js", () => ({
+  createCloudfrontSignedUrl: vi.fn((key: string) =>
+    Promise.resolve(`https://cdn.example.test/${key}?Signature=test`),
+  ),
+}));
 
 describe("GET /conversations", () => {
   it("returns conversations belonging to the authenticated user", async () => {
@@ -18,11 +24,13 @@ describe("GET /conversations", () => {
       displayName: "Current User",
     };
     const currentUser = await createTestUser(credentials);
+    const imageKey = "profiles/23/8fbeb0b0-de1e-43b7-8bc6-c9bb048cf26b";
     const firstOtherUser = await createTestUser({
       username: "first-other-user",
       handle: "first_other_user",
       displayName: "First Other User",
       profileImage: "https://example.com/first-other-user.jpg",
+      imageKey,
     });
     const secondOtherUser = await createTestUser({
       username: "second-other-user",
@@ -81,7 +89,7 @@ describe("GET /conversations", () => {
           id: secondOtherUser.id,
           handle: secondOtherUser.handle,
           displayName: secondOtherUser.displayName,
-          profileImage: secondOtherUser.profileImage,
+          thumbnailUrl: null,
         },
         lastMessage: {
           id: secondLastMessage.id,
@@ -97,7 +105,7 @@ describe("GET /conversations", () => {
           id: firstOtherUser.id,
           handle: firstOtherUser.handle,
           displayName: firstOtherUser.displayName,
-          profileImage: firstOtherUser.profileImage,
+          thumbnailUrl: `https://cdn.example.test/${imageKey}/thumbnail.webp?Signature=test`,
         },
         lastMessage: {
           id: firstLastMessage.id,

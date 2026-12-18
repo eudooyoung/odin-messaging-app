@@ -63,30 +63,14 @@ export function ConversationPage() {
             ←
           </Link>
           {otherUser && (
-            <>
-              {otherUser.profileImage ? (
-                <img
-                  className="h-10 w-10 shrink-0 rounded-full object-cover"
-                  src={otherUser.profileImage}
-                  alt={`${otherUser.displayName} profile`}
-                />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-100 font-heading text-sm font-semibold text-primary-700"
-                >
-                  {otherUser.displayName.charAt(0)}
-                </span>
-              )}
-              <Link
-                className="group min-w-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
-                to={`/users/${encodeURIComponent(otherUser.handle)}`}
-              >
-                <h1 className="truncate font-heading text-base font-semibold text-neutral-900 transition-colors group-hover:text-primary-700 group-focus-visible:text-primary-700">
-                  {otherUser.displayName}
-                </h1>
-              </Link>
-            </>
+            <Link
+              className="group min-w-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+              to={`/users/${encodeURIComponent(otherUser.handle)}`}
+            >
+              <h1 className="truncate font-heading text-base font-semibold text-neutral-900 transition-colors group-hover:text-primary-700 group-focus-visible:text-primary-700">
+                {otherUser.displayName}
+              </h1>
+            </Link>
           )}
         </div>
       </header>
@@ -104,7 +88,11 @@ export function ConversationPage() {
           </div>
         ) : (
           currentUser && (
-            <Messages conversationId={parsedConversationId} currentUserId={currentUser.id} />
+            <Messages
+              conversationId={parsedConversationId}
+              currentUserId={currentUser.id}
+              otherUser={otherUser}
+            />
           )
         )}
       </div>

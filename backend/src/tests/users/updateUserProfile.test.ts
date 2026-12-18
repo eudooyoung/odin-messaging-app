@@ -24,14 +24,13 @@ describe("PATCH /users/me", () => {
     const updateData = {
       displayName: "Updated User",
       bio: "Updated bio",
-      profileImage: "https://example.com/updated-profile.jpg",
     } satisfies UpdateUserProfileInput;
 
     const response = await request(app)
       .patch("/users/me")
       .set("Origin", env.frontendOrigin)
       .set("Cookie", accessCookie)
-      .send(updateData);
+      .send({ ...updateData, profileImage: "https://example.com/updated-profile.jpg" });
 
     expect(response.status).toBe(200);
 
@@ -40,7 +39,6 @@ describe("PATCH /users/me", () => {
       handle: user.handle,
       displayName: updateData.displayName,
       bio: updateData.bio,
-      profileImage: updateData.profileImage,
     };
     const body = getBody<UserProfileResponseBody>(response);
     expect(body).toEqual(expectedProfile);
@@ -55,7 +53,7 @@ describe("PATCH /users/me", () => {
         profileImage: true,
       },
     });
-    expect(persistedProfile).toEqual(expectedProfile);
+    expect(persistedProfile).toEqual({ ...expectedProfile, profileImage: user.profileImage });
   });
 
   it.each([
@@ -98,7 +96,6 @@ describe("PATCH /users/me", () => {
       handle: updateData.handle,
       displayName: user.displayName,
       bio: user.bio,
-      profileImage: user.profileImage,
     };
     const body = getBody<UserProfileResponseBody>(response);
     expect(body).toEqual(expectedProfile);
@@ -113,7 +110,7 @@ describe("PATCH /users/me", () => {
         profileImage: true,
       },
     });
-    expect(persistedProfile).toEqual(expectedProfile);
+    expect(persistedProfile).toEqual({ ...expectedProfile, profileImage: user.profileImage });
   });
 
   it("returns 409 when the handle is already in use", async () => {

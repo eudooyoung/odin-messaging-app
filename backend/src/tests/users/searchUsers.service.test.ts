@@ -22,7 +22,7 @@ describe("searchUsersService", () => {
       {
         handle: "other_user",
         displayName: "Other User",
-        profileImage: null,
+        imageKey: null,
       },
     ];
 
@@ -31,6 +31,8 @@ describe("searchUsersService", () => {
     const result = await searchUsersService(query, currentUserId);
 
     expect(searchUsersMock).toHaveBeenCalledWith(query, currentUserId);
-    expect(result).toEqual(users);
+    expect(result).toEqual([
+      { handle: "other_user", displayName: "Other User", thumbnailUrl: null },
+    ]);
   });
 });

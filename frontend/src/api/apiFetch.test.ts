@@ -54,6 +54,58 @@ describe("apiFetch", () => {
     expect(result).toBe(retryResponse);
   });
 
+  it("does not refresh an aborted request when its 401 arrives", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => {
+      controller.abort();
+      return new Response(null, { status: 401 });
+    });
+
+    await expect(apiFetch(PROTECTED_PATH, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not replay an aborted request after a shared refresh resolves", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockImplementationOnce(async () => {
+        controller.abort();
+        return new Response(null, { status: 204 });
+      });
+
+    await expect(apiFetch(PROTECTED_PATH, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks the deadline before replay when a refresh resolves ahead of the timer", async () => {
+    const controller = new AbortController();
+    let expired = false;
+    const checkDeadline = () => {
+      if (expired) controller.abort();
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockImplementationOnce(async () => {
+        expired = true;
+        return new Response(null, { status: 204 });
+      })
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+
+    await expect(
+      apiFetch(PROTECTED_PATH, { signal: controller.signal, checkDeadline }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("checkDeadline");
+  });
+
   describe("when the initial request returns 401", () => {
     it("does not attempt token refresh for a non-401 error response", async () => {
       const forbiddenResponse = new Response(null, { status: 403 });
@@ -171,9 +223,12 @@ describe("apiFetch", () => {
         .mockResolvedValueOnce(unauthorizedResponse)
         .mockResolvedValueOnce(refreshResponse);
 
-      const result = await apiFetch(PROTECTED_PATH);
+      const onRefreshUnauthorized = vi.fn();
+      const result = await apiFetch(PROTECTED_PATH, { onRefreshUnauthorized });
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("onRefreshUnauthorized");
+      expect(onRefreshUnauthorized).toHaveBeenCalledOnce();
       expect(result).toBe(unauthorizedResponse);
     });
 
@@ -187,9 +242,11 @@ describe("apiFetch", () => {
         .mockResolvedValueOnce(refreshResponse)
         .mockResolvedValueOnce(retryUnauthorizedResponse);
 
-      const result = await apiFetch(PROTECTED_PATH);
+      const onRefreshUnauthorized = vi.fn();
+      const result = await apiFetch(PROTECTED_PATH, { onRefreshUnauthorized });
 
       expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(onRefreshUnauthorized).not.toHaveBeenCalled();
       expect(result).toBe(retryUnauthorizedResponse);
     });
   });

@@ -1,6 +1,7 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "@/app.js";
+import { createCloudfrontSignedUrl } from "@/lib/cloudfront.js";
 import { prisma } from "@/lib/prisma.js";
 import { createAccessTokenCookie } from "@/tests/helpers/createAccessTokenCookie.js";
 import { createTestUser } from "@/tests/helpers/createTestUser.js";
@@ -8,7 +9,17 @@ import { getBody } from "@/tests/helpers/getBody.js";
 import "@/tests/integration.setup.js";
 import type { ConversationResponseBody } from "@/types/api.types.js";
 
+vi.mock("@/lib/cloudfront.js", () => ({
+  createCloudfrontSignedUrl: vi.fn((key: string) =>
+    Promise.resolve(`https://cdn.example.test/${key}?Signature=test`),
+  ),
+}));
+
 describe("GET /conversations/:id", () => {
+  beforeEach(() => {
+    vi.mocked(createCloudfrontSignedUrl).mockClear();
+  });
+
   it("returns the conversation when the authenticated user is a participant", async () => {
     const app = createApp();
     const credentials = {
@@ -17,9 +28,11 @@ describe("GET /conversations/:id", () => {
       password: "secure-password",
       displayName: "Current User",
     };
+    const imageKey = "profiles/24/8fbeb0b0-de1e-43b7-8bc6-c9bb048cf26b";
     const currentUser = await createTestUser({
       ...credentials,
       profileImage: "https://example.com/current-user.jpg",
+      imageKey,
     });
     const otherUser = await createTestUser({
       username: "other-user",
@@ -54,14 +67,14 @@ describe("GET /conversations/:id", () => {
       id: currentUser.id,
       handle: currentUser.handle,
       displayName: currentUser.displayName,
-      profileImage: currentUser.profileImage,
+      thumbnailUrl: `https://cdn.example.test/${imageKey}/thumbnail.webp?Signature=test`,
     });
 
     expect(body.participants).toContainEqual({
       id: otherUser.id,
       handle: otherUser.handle,
       displayName: otherUser.displayName,
-      profileImage: otherUser.profileImage,
+      thumbnailUrl: null,
     });
   });
 
@@ -97,6 +110,7 @@ describe("GET /conversations/:id", () => {
     const firstParticipant = await createTestUser({
       username: "first-participant",
       displayName: "First Participant",
+      imageKey: "profiles/25/8fbeb0b0-de1e-43b7-8bc6-c9bb048cf26b",
     });
     const secondParticipant = await createTestUser({
       username: "second-participant",
@@ -116,6 +130,7 @@ describe("GET /conversations/:id", () => {
       .set("Cookie", accessCookie);
 
     expect(response.status).toBe(403);
+    expect(createCloudfrontSignedUrl).not.toHaveBeenCalled();
   });
 
   it.each([

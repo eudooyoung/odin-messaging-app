@@ -13,7 +13,6 @@ const messageCreatedEventSchema = z.object({
         id: z.number().int().positive(),
         handle: z.string(),
         displayName: z.string(),
-        profileImage: z.string().nullable(),
       }),
       createdAt: z.iso.datetime(),
     }),

@@ -26,7 +26,7 @@ describe("usersQueryOptions", () => {
       {
         handle: "other-user",
         displayName: "Other User",
-        profileImage: null,
+        thumbnailUrl: null,
       },
     ];
     vi.mocked(apiFetch).mockResolvedValue(jsonResponse(users));

@@ -1,5 +1,6 @@
+import type { UserSearchResult } from "./user.type.ts";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,12 +87,12 @@ describe("UserSearch", () => {
             {
               handle: "first-user",
               displayName: "First User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
             {
               handle: "second-user",
               displayName: "Second User",
-              profileImage: "https://example.com/second-user.jpg",
+              thumbnailUrl: "https://example.com/second-user.jpg",
             },
           ]),
         ),
@@ -108,6 +109,11 @@ describe("UserSearch", () => {
       expect(screen.getByText("@first-user")).toBeInTheDocument();
       expect(screen.getByText("Second User")).toBeInTheDocument();
       expect(screen.getByText("@second-user")).toBeInTheDocument();
+      const result = screen.getByRole("option", { name: "Second User @second-user" });
+      expect(within(result).getByAltText("")).toHaveAttribute(
+        "src",
+        "https://example.com/second-user.jpg",
+      );
       await waitFor(() => {
         const requestedQueries = vi.mocked(apiFetch).mock.calls.map(([input]) => {
           const requestUrl = new URL(input.toString(), "http://localhost");
@@ -190,12 +196,12 @@ describe("UserSearch", () => {
             {
               handle: "first-user",
               displayName: "First User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
             {
               handle: "second-user",
               displayName: "Second User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
           ]),
         ),
@@ -241,12 +247,12 @@ describe("UserSearch", () => {
             {
               handle: "first-user",
               displayName: "First User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
             {
               handle: "second-user",
               displayName: "Second User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
           ]),
         ),
@@ -282,12 +288,12 @@ describe("UserSearch", () => {
             {
               handle: "first-user",
               displayName: "First User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
             {
               handle: "second-user",
               displayName: "Second User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
           ]),
         ),
@@ -322,7 +328,7 @@ describe("UserSearch", () => {
       const searchResults = Array.from({ length: 8 }, (_, index) => ({
         handle: `user-${index + 1}`,
         displayName: `User ${index + 1}`,
-        profileImage: null,
+        thumbnailUrl: null,
       }));
       vi.mocked(apiFetch).mockImplementation(() => Promise.resolve(usersResponse(searchResults)));
       const scrolledOptions: HTMLElement[] = [];
@@ -366,7 +372,7 @@ describe("UserSearch", () => {
             {
               handle: "target-user",
               displayName: "Target User",
-              profileImage: null,
+              thumbnailUrl: null,
             },
           ]),
         ),
@@ -404,10 +410,10 @@ describe("UserSearch", () => {
     const recentUsers = Array.from({ length: 6 }, (_, index) => ({
       handle: `user-${index + 1}`,
       displayName: `User ${index + 1}`,
-      profileImage: null,
+      thumbnailUrl: null,
     }));
 
-    const mockSearchResults = (users: typeof recentUsers) => {
+    const mockSearchResults = (users: UserSearchResult[]) => {
       vi.mocked(apiFetch).mockImplementation((input) => {
         const requestUrl = new URL(input.toString(), "http://localhost");
         const query = requestUrl.searchParams.get("query");
@@ -417,15 +423,18 @@ describe("UserSearch", () => {
       });
     };
 
-    const expectUserInLocalStorage = (selectedUser: (typeof recentUsers)[number]) => {
+    const expectUserInLocalStorage = (selectedUser: UserSearchResult) => {
       const storedUsers: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
 
-      expect(storedUsers).toContainEqual(selectedUser);
+      expect(storedUsers).toContainEqual({
+        handle: selectedUser.handle,
+        displayName: selectedUser.displayName,
+      });
     };
 
     const selectSearchResult = async (
       user: ReturnType<typeof userEvent.setup>,
-      selectedUser: (typeof recentUsers)[number],
+      selectedUser: UserSearchResult,
     ) => {
       const combobox = screen.getByRole("combobox", { name: "Search users" });
       await user.clear(combobox);
@@ -441,7 +450,7 @@ describe("UserSearch", () => {
       const escapedUser = {
         handle: "recent/user?#name",
         displayName: "Recent User",
-        profileImage: null,
+        thumbnailUrl: null,
       };
       mockSearchResults([escapedUser]);
       const user = userEvent.setup();
@@ -559,8 +568,8 @@ describe("UserSearch", () => {
 
     it("keeps users with the same display name separate by handle", async () => {
       const usersWithSharedName = [
-        { handle: "first-user", displayName: "Shared User", profileImage: null },
-        { handle: "second-user", displayName: "Shared User", profileImage: null },
+        { handle: "first-user", displayName: "Shared User", thumbnailUrl: null },
+        { handle: "second-user", displayName: "Shared User", thumbnailUrl: null },
       ];
       mockSearchResults(usersWithSharedName);
       const user = userEvent.setup();
@@ -576,6 +585,23 @@ describe("UserSearch", () => {
       expect(screen.getByRole("option", { name: "Shared User @first-user" })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: "Shared User @second-user" })).toBeInTheDocument();
       expect(screen.getAllByRole("option")).toHaveLength(2);
+    });
+
+    it("stores recent identities without persisting their signed thumbnails", async () => {
+      const result = {
+        handle: "signed-user",
+        displayName: "Signed User",
+        thumbnailUrl: "https://cdn.example.test/thumb.webp?Signature=signature",
+      };
+      mockSearchResults([result]);
+      const user = userEvent.setup();
+      renderPersistentUserSearch(queryClient);
+
+      await selectSearchResult(user, result);
+
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        { handle: result.handle, displayName: result.displayName },
+      ]);
     });
 
     it("ignores stored users without a handle while restoring recent users", async () => {
@@ -603,7 +629,7 @@ describe("UserSearch", () => {
     const targetUser = {
       handle: "target-user",
       displayName: "Target User",
-      profileImage: null,
+      thumbnailUrl: null,
     };
 
     it("opens the selected user's profile", async () => {
@@ -624,7 +650,7 @@ describe("UserSearch", () => {
       const escapedTargetUser = {
         handle: "target/user?#name",
         displayName: "Escaped Target User",
-        profileImage: null,
+        thumbnailUrl: null,
       };
       vi.mocked(apiFetch).mockImplementation(() =>
         Promise.resolve(usersResponse([escapedTargetUser])),

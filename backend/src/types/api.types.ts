@@ -54,7 +54,7 @@ export type GetUserProfileResponseBody = {
   handle: string;
   displayName: string;
   bio: string | null;
-  profileImage: string | null;
+  thumbnailUrl: string | null;
 };
 
 export type UserProfileResponseBody = {
@@ -62,50 +62,61 @@ export type UserProfileResponseBody = {
   handle: string;
   displayName: string;
   bio: string | null;
-  profileImage: string | null;
 };
 
 export type UpdateUserProfileInput = {
   handle?: string;
   displayName?: string;
   bio?: string | null;
-  profileImage?: string | null;
 };
 
 export type SearchUsersResponseBody = {
   handle: string;
   displayName: string;
-  profileImage: string | null;
+  thumbnailUrl: string | null;
 }[];
 
 export type SearchUsersQuery = {
   query: string;
 };
 
+export type RegisterProfileImageResponseBody = {
+  thumbnailUrl: string;
+};
+
+export type GetProfileImageDetailResponseBody = {
+  detailUrl: string | null;
+};
+
+export type RegisterProfileImageInput = {
+  image: Buffer;
+  cropX: number;
+  cropY: number;
+  cropSize: number;
+};
+
 export type CreateConversationInput = {
   targetHandle: string;
 };
 
+type PublicUserIdentity = {
+  id: number;
+  handle: string;
+  displayName: string;
+};
+
+type PublicUserWithThumbnail = PublicUserIdentity & { thumbnailUrl: string | null };
+
 export type CreateConversationResponseBody = {
   id: number;
-  participants: {
-    id: number;
-    handle: string;
-    displayName: string;
-    profileImage: string | null;
-  }[];
+  participants: PublicUserIdentity[];
   createdAt: string;
   lastActivityAt: string;
 };
 
 export type ConversationResponseBody = {
   id: number;
-  participants: {
-    id: number;
-    handle: string;
-    displayName: string;
-    profileImage: string | null;
-  }[];
+  participants: PublicUserWithThumbnail[];
   createdAt: string;
   lastActivityAt: string;
 };
@@ -113,12 +124,7 @@ export type ConversationResponseBody = {
 export type GetConversationsResponseBody = {
   conversations: {
     id: number;
-    otherUser: {
-      id: number;
-      handle: string;
-      displayName: string;
-      profileImage: string | null;
-    };
+    otherUser: PublicUserWithThumbnail;
     lastMessage: {
       id: number;
       content: string;
@@ -154,11 +160,8 @@ export type GetMessagesResponseBody = {
 export type CreateMessageResponseBody = {
   id: number;
   content: string;
-  sender: {
-    id: number;
-    handle: string;
-    displayName: string;
-    profileImage: string | null;
-  };
+  sender: PublicUserIdentity;
   createdAt: string;
 };
+
+export type DeleteProfileImageResponseBody = Record<string, never>;
