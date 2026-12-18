@@ -11,7 +11,11 @@ import { createConversation } from "@/features/conversations/createConversation.
 import { createTestQueryClient } from "@/tests/createTestQueryClient.ts";
 import { jsonResponse } from "@/tests/jsonResponse.ts";
 import { UserProfilePage } from "./UserProfilePage.tsx";
-import { USER_PROFILE_QUERY_ERROR_MESSAGE, UserProfileNotFoundError } from "./userProfileQuery.ts";
+import {
+  USER_PROFILE_QUERY_ERROR_MESSAGE,
+  UserProfileNotFoundError,
+  userProfileQueryOptions,
+} from "./userProfileQuery.ts";
 
 vi.mock("@/api/apiFetch.ts", () => ({
   apiFetch: vi.fn(),
@@ -158,6 +162,62 @@ describe("UserProfilePage", () => {
       expect(screen.getByText(profile.bio)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Message" })).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Edit profile" })).not.toBeInTheDocument();
+    });
+    it("reflects a successful deletion in an own profile whose handle differs from the auth cache", async () => {
+      const profile = {
+        id: currentUser.id,
+        handle: "changed-handle",
+        displayName: currentUser.displayName,
+        bio: "Current user bio",
+        thumbnailUrl: "https://cdn.example.test/thumbnail.webp",
+      };
+      queryClient.setQueryData(authMeQueryOptions.queryKey, currentUser);
+      const oldProfile = { ...profile, handle: currentUser.handle };
+      const oldKey = userProfileQueryOptions(currentUser.handle).queryKey;
+      queryClient.setQueryData(oldKey, oldProfile);
+      vi.mocked(apiFetch).mockImplementation(async (path) =>
+        path === "/users/me/profile-image"
+          ? new Response(null, { status: 204 })
+          : jsonResponse(profile),
+      );
+      Object.defineProperties(HTMLDialogElement.prototype, {
+        showModal: {
+          configurable: true,
+          value(this: HTMLDialogElement) {
+            this.open = true;
+          },
+        },
+        close: {
+          configurable: true,
+          value(this: HTMLDialogElement) {
+            this.open = false;
+          },
+        },
+      });
+      const user = userEvent.setup();
+      const { unmount } = renderUserProfilePage(profile.handle);
+      try {
+        const trigger = await screen.findByRole("button", { name: "Profile photo" });
+        await user.click(trigger);
+        await user.click(screen.getByRole("button", { name: "Remove profile photo" }));
+        await user.click(screen.getByRole("button", { name: "Remove photo" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(queryClient.getQueryData(userProfileQueryOptions(profile.handle).queryKey)).toEqual({
+          ...profile,
+          thumbnailUrl: null,
+        });
+        expect(queryClient.getQueryData(oldKey)).toEqual({ ...oldProfile, thumbnailUrl: null });
+        await waitFor(() =>
+          expect(screen.queryByAltText("Current User profile")).not.toBeInTheDocument(),
+        );
+        await user.click(trigger);
+        expect(screen.getByRole("button", { name: "Add profile photo" })).toBeVisible();
+        expect(apiFetch).toHaveBeenCalledTimes(2);
+      } finally {
+        unmount();
+        Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+        Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+      }
     });
   });
 

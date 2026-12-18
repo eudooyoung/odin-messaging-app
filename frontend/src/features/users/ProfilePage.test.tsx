@@ -289,8 +289,11 @@ describe("ProfilePage", () => {
       expect(apiFetch).toHaveBeenCalledTimes(3);
     });
 
-    it("sends a removal request only after confirming and closes on 204", async () => {
+    it("applies a confirmed 204 to the current profile cache and restores the default avatar", async () => {
       const currentProfile = { ...baseProfile, thumbnailUrl };
+      const otherProfile = { ...currentProfile, id: 2, handle: "other-user" };
+      const otherKey = userProfileQueryOptions(otherProfile.handle).queryKey;
+      queryClient.setQueryData(otherKey, otherProfile);
       const removal = createDeferred<Response>();
       vi.mocked(apiFetch).mockImplementation((path) =>
         path === "/users/me/profile-image"
@@ -315,9 +318,21 @@ describe("ProfilePage", () => {
         }),
       );
 
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual(currentProfile);
+      expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
       await act(async () => removal.resolve(new Response(null, { status: 204 })));
 
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(profileQueryKey)).toEqual(baseProfile);
+      expect(queryClient.getQueryData(otherKey)).toEqual(otherProfile);
+      await waitFor(() => expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument());
+      expect(apiFetch).toHaveBeenCalledTimes(2);
+      await user.click(trigger);
+      expect(screen.getByRole("button", { name: "Add profile photo" })).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Remove profile photo" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "View full photo" })).not.toBeInTheDocument();
     });
 
     it.each(["Cancel", "Close", "Escape"])(
@@ -386,6 +401,8 @@ describe("ProfilePage", () => {
         await user.click(screen.getByRole("button", { name: "Try again" }));
         expect(request).toHaveBeenCalledTimes(2);
         expect(dialog).not.toBeInTheDocument();
+        expect(queryClient.getQueryData(profileQueryKey)).toEqual(baseProfile);
+        await waitFor(() => expect(screen.queryByAltText("Profile photo")).not.toBeInTheDocument());
       },
     );
 
@@ -410,6 +427,7 @@ describe("ProfilePage", () => {
         expect(signal?.aborted).toBe(true);
         await act(async () => removal.resolve(new Response(null, { status: 204 })));
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(queryClient.getQueryData(profileQueryKey)).toEqual({ ...baseProfile, thumbnailUrl });
       }
     });
 

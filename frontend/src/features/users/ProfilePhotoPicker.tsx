@@ -10,6 +10,7 @@ import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
 import { ProfileImageRegistrationError, registerProfilePhoto } from "./registerProfilePhoto.ts";
 import { ProfilePhotoRemovalError, removeProfilePhoto } from "./removeProfilePhoto.ts";
+import type { UserProfile } from "./user.type.ts";
 import { userProfileQueryOptions } from "./userProfileQuery.ts";
 import { profilePhotoAccept, validateProfilePhoto } from "./validateProfilePhoto.ts";
 
@@ -216,7 +217,13 @@ export function ProfilePhotoPicker({
     };
     try {
       await removeProfilePhoto(controller.signal, refreshSession);
-      if (!controller.signal.aborted) closeRemoval();
+      const currentUser = getCurrentSessionUser(queryClient, userId);
+      if (controller.signal.aborted || !currentUser) return;
+
+      queryClient.setQueriesData<UserProfile>({ queryKey: ["users", "profile"] }, (profile) =>
+        profile?.id === userId ? { ...profile, thumbnailUrl: null } : undefined,
+      );
+      closeRemoval();
     } catch (error) {
       if (controller.signal.aborted) return;
       setRemovalError(true);
