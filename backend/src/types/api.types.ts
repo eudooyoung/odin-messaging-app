@@ -163,3 +163,5 @@ export type CreateMessageResponseBody = {
   sender: PublicUserIdentity;
   createdAt: string;
 };
+
+export type DeleteProfileImageResponseBody = Record<string, never>;

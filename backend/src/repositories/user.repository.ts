@@ -78,7 +78,7 @@ type ProfileImageUpdate = { previousImageKey: string | null } | { rejection: unk
 
 export const updateUserProfileImage = async (
   userId: number,
-  imageKey: string,
+  imageKey: string | null,
 ): Promise<ProfileImageUpdate> => {
   let readyToCommit = false;
 

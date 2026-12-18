@@ -309,6 +309,7 @@ describe("PUT /users/me/profile-image", () => {
             [imageKey, userId],
           );
           expect(result.rowCount).toBe(1);
+          expect.assert(imageKey !== null);
           uncertainPrefix = imageKey;
           throw error;
         });

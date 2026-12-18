@@ -5,6 +5,7 @@ import {
   type CreateConversationResponseBody,
   type CreateMessageInput,
   type CreateMessageResponseBody,
+  type DeleteProfileImageResponseBody,
   type GetConversationsQuery,
   type GetConversationsResponseBody,
   type GetMessagesResponseBody,
@@ -136,4 +137,12 @@ export type GetMessagesHandler = RequestHandler<
     cursor?: number;
     limit?: number;
   }
+>;
+
+export type DeleteProfileImageHandler = RequestHandler<
+  Record<string, never>,
+  DeleteProfileImageResponseBody,
+  Record<string, never>,
+  Record<string, never>,
+  { userId: number }
 >;

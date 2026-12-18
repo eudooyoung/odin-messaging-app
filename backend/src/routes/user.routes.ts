@@ -1,4 +1,5 @@
 import {
+  deleteProfileImageController,
   getProfileImageDetailController,
   getUserProfileController,
   registerProfileImageController,
@@ -26,6 +27,7 @@ userRouter
     validateRegisterProfileImage,
     registerProfileImageController,
   )
+  .delete("/me/profile-image", authenticateAccessToken, deleteProfileImageController)
   .get("/", authenticateAccessToken, validateSearchUsers, searchUsersController)
   .get(
     "/:handle/profile-image/detail",

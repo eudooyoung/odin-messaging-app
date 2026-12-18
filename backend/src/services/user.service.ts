@@ -226,3 +226,8 @@ export const registerProfileImageService = async (
   const thumbnailUrl = await createCloudfrontSignedUrl(thumbnailKey);
   return { created, thumbnailUrl };
 };
+
+export const deleteProfileImageService = async (userId: number) => {
+  const update = await updateUserProfileImage(userId, null);
+  if ("rejection" in update) throw update.rejection;
+};

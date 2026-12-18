@@ -1,4 +1,5 @@
 import {
+  deleteProfileImageService,
   getProfileImageDetailService,
   getUserProfileService,
   registerProfileImageService,
@@ -6,6 +7,7 @@ import {
   updateUserProfileService,
 } from "@/services/user.service.js";
 import type {
+  DeleteProfileImageHandler,
   GetProfileImageDetailHandler,
   GetUserProfileHandler,
   RegisterProfileImageHandler,
@@ -39,4 +41,9 @@ export const searchUsersController: SearchUsersHandler = async (_req, res) => {
 export const registerProfileImageController: RegisterProfileImageHandler = async (req, res) => {
   const { created, thumbnailUrl } = await registerProfileImageService(res.locals.userId, req.body);
   res.status(created ? 201 : 200).json({ thumbnailUrl });
+};
+
+export const deleteProfileImageController: DeleteProfileImageHandler = async (_req, res) => {
+  await deleteProfileImageService(res.locals.userId);
+  res.status(204).end();
 };
