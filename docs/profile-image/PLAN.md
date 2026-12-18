@@ -83,9 +83,9 @@
     - [x] 브라우저 통합 검증
     - [x] 독립 audit
 - [ ] S4. 이미지 삭제
-  - [ ] Backend
+  - [x] Backend
     - [x] DB 초기화 및 삭제 API 구현
-    - [ ] 기존 이미지 객체·Signed URL 캐시 삭제 및 실패 처리
+    - [x] 기존 이미지 객체·Signed URL 캐시 삭제 및 실패 처리
   - [ ] Frontend
     - [ ] 삭제 확인 모달 및 API 연동
     - [ ] 진행 상태 표시 및 실패 복구

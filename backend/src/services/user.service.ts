@@ -156,6 +156,16 @@ const deleteUnreferencedProfileImages = async (thumbnailKey: string, detailKey: 
   );
 };
 
+const cleanupPreviousProfileImage = async (previousImageKey: string | null) => {
+  if (previousImageKey === null) return;
+
+  const thumbnailKey = `${previousImageKey}/thumbnail.webp`;
+  const detailKey = `${previousImageKey}/detail.webp`;
+  deleteCloudfrontSignedUrl(thumbnailKey);
+  deleteCloudfrontSignedUrl(detailKey);
+  await deleteUnreferencedProfileImages(thumbnailKey, detailKey);
+};
+
 // These Prisma errors confirm the write was rejected. Connection loss may hide a commit.
 const rejectedProfileImageUpdateCodes = new Set([
   "P2000",
@@ -205,13 +215,7 @@ const storeProfileImage = async (
     throw update.rejection;
   }
 
-  if (update.previousImageKey !== null) {
-    const previousThumbnailKey = `${update.previousImageKey}/thumbnail.webp`;
-    const previousDetailKey = `${update.previousImageKey}/detail.webp`;
-    deleteCloudfrontSignedUrl(previousThumbnailKey);
-    deleteCloudfrontSignedUrl(previousDetailKey);
-    await deleteUnreferencedProfileImages(previousThumbnailKey, previousDetailKey);
-  }
+  await cleanupPreviousProfileImage(update.previousImageKey);
 
   return { created: update.previousImageKey === null, thumbnailKey };
 };
@@ -230,4 +234,6 @@ export const registerProfileImageService = async (
 export const deleteProfileImageService = async (userId: number) => {
   const update = await updateUserProfileImage(userId, null);
   if ("rejection" in update) throw update.rejection;
+
+  await cleanupPreviousProfileImage(update.previousImageKey);
 };
