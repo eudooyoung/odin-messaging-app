@@ -9,7 +9,6 @@ config:
   layout: dagre
 ---
 usecase-beta
-direction LR
 
 actor User("사용자")
 systemBoundary "Leaves"
@@ -104,9 +103,9 @@ sequenceDiagram
 
 - **대안 흐름**
 
-  | 단계 | 조건                             | 처리                |
-  | ---- | -------------------------------- | ------------------- |
-  | `9`  | 갱신 성공 `&&` 기존 공통 키 존재 | 기존 객체 삭제 시도 |
+  | 단계 | 조건                             | 처리                | 응답 |
+  | ---- | -------------------------------- | ------------------- | :--: |
+  | `9`  | 갱신 성공 `&&` 기존 공통 키 존재 | 기존 객체 삭제 시도 |  -   |
 
 - **예외 흐름**
 
@@ -136,7 +135,7 @@ sequenceDiagram
   - 출력 형식: WebP
   - 메타데이터: EXIF 방향 보정 후 불필요한 메타데이터 제거
 - **등록 일관성**
-  - 두 이미지 모두 저장 성공이 확인된 경우에만 DB 갱신
+  - 두 이미지 모두 저장 성공이 확인된 경우에만 DB 갱신 (`step 7`)
   - DB 갱신 성공을 등록 완료 시점으로 간주
   - 응답 상태 코드 결정(DB 갱신 직전 기준): `imageKey === null ? 201 : 200`
 - **멱등성**
@@ -170,18 +169,6 @@ sequenceDiagram
   - Signed URL 발급: `@aws-sdk/cloudfront-signer`
 
 ## 프론트엔드
-
-### 시각 명세
-
-[profile.fig](../design/profile.fig)
-
-- `Profile`
-  - `Profile · Default`
-  - `Profile · Crop photo`
-  - `Profile · Uploading (*)`
-  - `Profile · Processing`
-  - `Profile · Upload error`
-  - `Profile · Uploaded`
 
 ### 워크플로우
 
@@ -278,3 +265,15 @@ sequenceDiagram
   - 이미지 등록 요청·업로드 진행률 측정: XMLHttpRequest
   - 공통 인증 처리: 기존 apiFetch의 인증 복구 로직을 전송 방식과 분리하여 Fetch와 XMLHttpRequest에서 공유(토큰 갱신 요청은 Fetch 유지, 동시 갱신 방지 및 원 요청 1회 재시도 유지)
   - 사용자 정보 캐시 갱신: TanStack Query의 setQueryData
+
+### 시각 명세
+
+[profile.fig](../design/profile.fig)
+
+- `Profile`
+  - `Profile · Default`
+  - `Profile · Crop photo`
+  - `Profile · Uploading (*)`
+  - `Profile · Processing`
+  - `Profile · Upload error`
+  - `Profile · Uploaded`

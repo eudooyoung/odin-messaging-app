@@ -7,10 +7,8 @@
 config:
   theme: redux
   layout: dagre
-
 ---
 usecase-beta
-direction LR
 
 actor User("사용자")
 systemBoundary "Leaves"
@@ -51,7 +49,8 @@ class Thumbnail,Detail primary
   - Status: `200 OK`
   - Content-Type: `application/json`
   - Body
-    | Field | Type |
+
+    | Field     | Type           |
     | --------- | -------------- |
     | detailUrl | `string\|null` |
 
@@ -62,6 +61,11 @@ class Thumbnail,Detail primary
     | `401 Unauthorized`          | 인증 실패                     |
     | `404 Not Found`             | 요청한 handle의 사용자 미존재 |
     | `500 Internal Server Error` | 서버 내부 처리 실패           |
+
+- **Notes**
+  - `detailUrl`: 상세 이미지 CloudFront Signed URL
+  - `detailUrl: null when imageKey === null`
+  - Signed URL 유효기간: 발급 시점부터 24시간
 
 ### 썸네일 이미지 조회 - 기존 API 응답 본문 변경
 
@@ -89,13 +93,11 @@ class Thumbnail,Detail primary
   | ----------------------------- | -------------- |
   | `participants[].thumbnailUrl` | `string\|null` |
 
-### Notes
-
-- `detailUrl`: 상세 이미지 CloudFront Signed URL
-- `thumbnailUrl`: 썸네일 CloudFront Signed URL
-- 이미지 미등록 시 `null`
-- URL 유효기간: 발급 시점부터 24시간
-- 기존 API 응답에서 `profileImage` 제거
+- **Notes**
+  - `thumbnailUrl`: 썸네일 CloudFront Signed URL
+  - `thumbnailUrl: null when imageKey === null`
+  - Signed URL 유효기간: 발급 시점부터 24시간
+  - 기존 API 응답에서 `profileImage` 제거
 
 ## 백엔드
 
@@ -162,24 +164,6 @@ sequenceDiagram
   - LRU: `Map`의 삽입 순서를 활용한 직접 구현
 
 ## 프론트엔드
-
-### 시각 명세
-
-[profile.fig](../design/profile.fig)
-
-- `Profile`
-  - `Profile · Default`
-  - `Profile · Uploaded`
-  - `Profile · Other user`
-  - `Profile · Photo viewer (*)`
-- `Search`
-  - `Search · User results`
-  - `Search · Recent searches`
-- `Conversations`
-  - `Conversations · List`
-  - `Conversations · Room`
-- `Components`
-  - `Avatar thumbnails · States`
 
 ### 워크플로우
 
@@ -255,3 +239,21 @@ sequenceDiagram
   - 상세 이미지 조회 자동 재시도 미지원(공통 인증 갱신에 따른 재시도 제외)
 - **기술 결정**
   - 썸네일 URL 캐싱: TanStack Query
+
+### 시각 명세
+
+[profile.fig](../design/profile.fig)
+
+- `Profile`
+  - `Profile · Default`
+  - `Profile · Uploaded`
+  - `Profile · Other user`
+  - `Profile · Photo viewer (*)`
+- `Search`
+  - `Search · User results`
+  - `Search · Recent searches`
+- `Conversations`
+  - `Conversations · List`
+  - `Conversations · Room`
+- `Components`
+  - `Avatar thumbnails · States`

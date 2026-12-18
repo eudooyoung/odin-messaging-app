@@ -9,7 +9,6 @@ config:
   layout: dagre
 ---
 usecase-beta
-direction LR
 
 actor Owner("사용자 본인")
 actor Visitor("다른 사용자")
@@ -31,13 +30,6 @@ class Upload, Detail, Delete primary
 ```
 
 ## 프론트엔드
-
-### 시각 명세
-
-[profile.fig](../design/profile.fig)
-
-- `Profile`
-  - `Profile · Avatar menu (*)`
 
 ### 워크플로우
 
@@ -70,10 +62,16 @@ sequenceDiagram
 ### 정책
 
 - **메뉴 구성**
-  - 이미지 미등록 상태: 이미지 등록
-  - 이미지 등록 상태: 이미지 교체, 상세 이미지 보기, 이미지 삭제
+  - 프로필 이미지 미존재
+    - 이미지 등록
+  - 프로필 이미지 존재
+    - 이미지 교체
+    - 상세 이미지 보기
+    - 이미지 삭제
 
-- **S2 삭제 메뉴 연동**
-  - 이미지 삭제를 선택하면 `DELETE /users/me/profile-image` 요청을 보낸다.
-  - S4 구현 전까지 `404 Not Found`를 허용하고 현재 이미지와 썸네일 캐시를 유지한다.
-  - 나머지 삭제 정책은 S4에서 결정한다.
+### 시각 명세
+
+[profile.fig](../design/profile.fig)
+
+- `Profile`
+  - `Profile · Avatar menu (*)`
