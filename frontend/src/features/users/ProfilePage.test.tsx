@@ -307,10 +307,13 @@ describe("ProfilePage", () => {
       expect(screen.getByRole("dialog", { name: "Remove profile photo?" })).toBeVisible();
       expect(apiFetch).not.toHaveBeenCalledWith("/users/me/profile-image", expect.anything());
       await user.click(screen.getByRole("button", { name: "Remove photo" }));
-      expect(apiFetch).toHaveBeenCalledWith("/users/me/profile-image", {
-        method: "DELETE",
-        signal: expect.any(AbortSignal),
-      });
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/users/me/profile-image",
+        expect.objectContaining({
+          method: "DELETE",
+          signal: expect.any(AbortSignal),
+        }),
+      );
 
       await act(async () => removal.resolve(new Response(null, { status: 204 })));
 
@@ -332,6 +335,114 @@ describe("ProfilePage", () => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
         expect(trigger).toHaveFocus();
         expect(apiFetch).not.toHaveBeenCalledWith("/users/me/profile-image", expect.anything());
+      },
+    );
+
+    it.each([404, 500, "network", "timeout"])(
+      "keeps the photo and supports retry after %s",
+      async (failure) => {
+        const profile = { ...baseProfile, thumbnailUrl };
+        const pending = createDeferred<Response>();
+        const request = vi
+          .fn()
+          .mockReturnValueOnce(pending.promise)
+          .mockResolvedValueOnce(new Response(null, { status: 204 }));
+        vi.mocked(apiFetch).mockImplementation((path) =>
+          path === "/users/me/profile-image"
+            ? request()
+            : Promise.resolve(profileResponse(profile)),
+        );
+        const user = userEvent.setup();
+        renderProfilePage(queryClient);
+        const trigger = await screen.findByRole("button", { name: "Profile photo" });
+        await user.click(trigger);
+        await user.click(screen.getByRole("button", { name: "Remove profile photo" }));
+        const dialog = screen.getByRole("dialog", { name: "Remove profile photo?" });
+        await user.click(screen.getByRole("button", { name: "Remove photo" }));
+        expect(screen.getByRole("button", { name: "Deleting..." })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+        fireEvent(dialog, new Event("cancel", { cancelable: true }));
+        expect(dialog).toBeVisible();
+        await act(async () => {
+          if (typeof failure === "number") pending.resolve(new Response(null, { status: failure }));
+          else
+            pending.resolve(
+              Promise.reject(
+                failure === "timeout"
+                  ? new DOMException("Timed out", "TimeoutError")
+                  : new TypeError("Network failed"),
+              ),
+            );
+        });
+        expect(await screen.findByRole("alert")).toHaveTextContent("Photo couldn’t be removed.");
+        expect(dialog).toBeVisible();
+        expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+        expect(queryClient.getQueryData(profileQueryKey)).toEqual(profile);
+        expect(screen.getByAltText("Profile photo")).toHaveAttribute("src", thumbnailUrl);
+        expect(request).toHaveBeenCalledOnce();
+        expect(apiFetch).toHaveBeenCalledTimes(2);
+        await user.click(screen.getByRole("button", { name: "Try again" }));
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(dialog).not.toBeInTheDocument();
+      },
+    );
+
+    it.each([false, true])("closes on session termination (pending=%s)", async (pending) => {
+      const removal = createDeferred<Response>();
+      vi.mocked(apiFetch).mockImplementation((path) =>
+        path === "/users/me/profile-image"
+          ? removal.promise
+          : Promise.resolve(profileResponse({ ...baseProfile, thumbnailUrl })),
+      );
+      const user = userEvent.setup();
+      renderProfilePage(queryClient);
+      await user.click(await screen.findByRole("button", { name: "Profile photo" }));
+      await user.click(screen.getByRole("button", { name: "Remove profile photo" }));
+      if (pending) await user.click(screen.getByRole("button", { name: "Remove photo" }));
+      const signal = vi
+        .mocked(apiFetch)
+        .mock.calls.find(([path]) => path === "/users/me/profile-image")?.[1]?.signal;
+      await act(async () => queryClient.setQueryData(authMeQueryOptions.queryKey, null));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      if (pending) {
+        expect(signal?.aborted).toBe(true);
+        await act(async () => removal.resolve(new Response(null, { status: 204 })));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      }
+    });
+
+    it.each([200, 401])(
+      "recovers or closes after a final 401 and session lookup %s",
+      async (status) => {
+        const profile = { ...baseProfile, thumbnailUrl };
+        const auth = createDeferred<Response>();
+        vi.mocked(apiFetch).mockImplementation(async (path) => {
+          if (path === "/users/me/profile-image") return new Response(null, { status: 401 });
+          if (path === "/auth/me") return auth.promise;
+          return profileResponse(profile);
+        });
+        function AuthObserver() {
+          useQuery({ ...authMeQueryOptions, staleTime: Infinity });
+          return null;
+        }
+        const user = userEvent.setup();
+        renderProfilePage(queryClient, <AuthObserver />);
+        await user.click(await screen.findByRole("button", { name: "Profile photo" }));
+        await user.click(screen.getByRole("button", { name: "Remove profile photo" }));
+        await user.click(screen.getByRole("button", { name: "Remove photo" }));
+        await act(async () =>
+          auth.resolve(status === 401 ? new Response(null, { status }) : jsonResponse(currentUser)),
+        );
+        await waitFor(() =>
+          expect(queryClient.getQueryData(authMeQueryOptions.queryKey)).toEqual(
+            status === 401 ? null : currentUser,
+          ),
+        );
+        if (status === 401) expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        else expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+        expect(queryClient.getQueryData(profileQueryKey)).toEqual(profile);
       },
     );
 

@@ -9,7 +9,7 @@ import { ProfilePhotoCropDialog } from "./ProfilePhotoCropDialog.tsx";
 import type { ProfilePhotoCrop } from "./profilePhotoCrop.ts";
 import type { ProfilePhotoImage } from "./profilePhotoOrientation.ts";
 import { ProfileImageRegistrationError, registerProfilePhoto } from "./registerProfilePhoto.ts";
-import { removeProfilePhoto } from "./removeProfilePhoto.ts";
+import { ProfilePhotoRemovalError, removeProfilePhoto } from "./removeProfilePhoto.ts";
 import { userProfileQueryOptions } from "./userProfileQuery.ts";
 import { profilePhotoAccept, validateProfilePhoto } from "./validateProfilePhoto.ts";
 
@@ -42,6 +42,8 @@ export function ProfilePhotoPicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const firstAction = useRef<HTMLButtonElement>(null);
   const [removalOpen, setRemovalOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removalError, setRemovalError] = useState(false);
   const activeRemoval = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const bitmap = useRef<ImageBitmap | null>(null);
@@ -71,6 +73,8 @@ export function ProfilePhotoPicker({
       discardSessionPhoto();
       setMenuOpen(false);
       setRemovalOpen(false);
+      setRemoving(false);
+      setRemovalError(false);
       setEditor(null);
       setError(null);
       setRegistrationError(null);
@@ -193,6 +197,7 @@ export function ProfilePhotoPicker({
 
   const closeRemoval = () => {
     setRemovalOpen(false);
+    setRemovalError(false);
     trigger.current?.focus();
   };
 
@@ -200,14 +205,27 @@ export function ProfilePhotoPicker({
     if (activeRemoval.current || !getCurrentSessionUser(queryClient, userId)) return;
     const controller = new AbortController();
     activeRemoval.current = controller;
-    setError(null);
+    setRemoving(true);
+    setRemovalError(false);
+    const refreshSession = () => {
+      if (!getCurrentSessionUser(queryClient, userId)) return;
+      void queryClient.invalidateQueries(
+        { queryKey: authMeQueryOptions.queryKey, exact: true },
+        { cancelRefetch: false },
+      );
+    };
     try {
-      await removeProfilePhoto(controller.signal);
+      await removeProfilePhoto(controller.signal, refreshSession);
       if (!controller.signal.aborted) closeRemoval();
-    } catch {
-      if (!controller.signal.aborted) setError("Photo couldn’t be removed.");
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setRemovalError(true);
+      if (error instanceof ProfilePhotoRemovalError && error.status === 401) refreshSession();
     } finally {
-      if (activeRemoval.current === controller) activeRemoval.current = null;
+      if (activeRemoval.current === controller) {
+        activeRemoval.current = null;
+        setRemoving(false);
+      }
     }
   };
 
@@ -337,7 +355,12 @@ export function ProfilePhotoPicker({
         </p>
       )}
       {removalOpen && (
-        <ProfilePhotoRemoveDialog onCancel={closeRemoval} onConfirm={() => void removePhoto()} />
+        <ProfilePhotoRemoveDialog
+          removing={removing}
+          failed={removalError}
+          onCancel={closeRemoval}
+          onConfirm={() => void removePhoto()}
+        />
       )}
       {editor && (
         <ProfilePhotoCropDialog
