@@ -131,7 +131,8 @@
 ### Post-MVP
 
 - 이전 session에서 시작한 pending mutation·refresh가 session 전환 후 cache·navigation·cookie에 영향을 주지 않도록 방어.
-- 프로필 이미지 파일 업로드 개선: 비공개 AWS S3 및 Presigned PUT 직접 업로드. 기능 계획은 [profile-image/PLAN.md](profile-image/PLAN.md), 상세 계약은 [profile-image/specs/upload.md](profile-image/specs/upload.md) 참조.
+- 프로필 이미지 관리: Backend의 multipart 이미지 등록·교체, 비공개 AWS S3 저장, CloudFront Signed URL 조회 및 삭제 기능 개발과 로컬 통합 검증 완료. [기능 계획](profile-image/PLAN.md) 및 [상세 명세](profile-image/specs/) 참조. 운영 환경 전환과 기존 이미지 데이터 이전은 후속 배포 작업으로 이관.
+- EC2 배포 아키텍처 설계 및 운영 환경 전환: 기존 Render·Netlify·Neon 환경은 임시 데모로 유지한다. 기존 서비스 데이터 보존·이전, 프로필 이미지 데이터 이전 및 기존 컬럼 제거, 운영 인증 구성·최종 검증, 불필요한 기존 인프라 정리를 포함한다. 세부 아키텍처와 Terraform 도입 여부는 후속 설계에서 결정한다.
 
 ### Optional maintenance
 

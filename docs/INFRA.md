@@ -2,16 +2,18 @@
 
 - 목적: 현재 배포·운영 구성 및 환경별 접속 방법 기록
 
-## Production
+## Production (기존 임시 데모 환경)
 
 - Frontend: [Netlify](https://leaves-messaging.netlify.app)
   - Base: `frontend`
   - Build: `npm run build`
   - Publish: `dist`
+  - 자동 빌드 중단 (2026-12-19 사용자 확인)
 - Backend: [Render](https://odin-messaging-app-sg0a.onrender.com)
   - Root: `backend`
   - Build: `npm ci && npm run build`
   - Start: `npm start`
+  - Auto-Deploy 비활성화 (2026-12-19 사용자 확인)
 - Database: Neon PostgreSQL
   - Render 백엔드에서 연결
 - 인증:
