@@ -114,13 +114,22 @@ const decodeOriginalProfileImage = async (bytes: Buffer) => {
   }
 };
 
-export const processProfileImage = async ({
-  image,
-  cropX,
-  cropY,
-  cropSize,
-}: RegisterProfileImageInput) => {
+export const processProfileImage = ({ image, ...crop }: RegisterProfileImageInput) =>
+  renderProfileImage(image, crop);
+
+export const processCenteredProfileImage = (image: Buffer) => renderProfileImage(image);
+
+const renderProfileImage = async (
+  image: Buffer,
+  crop?: Omit<RegisterProfileImageInput, "image">,
+) => {
   const { data, info } = await decodeOriginalProfileImage(image);
+  const side = Math.min(info.width, info.height);
+  const { cropX, cropY, cropSize } = crop ?? {
+    cropX: Math.floor((info.width - side) / 2),
+    cropY: Math.floor((info.height - side) / 2),
+    cropSize: side,
+  };
   if (cropX + cropSize > info.width || cropY + cropSize > info.height) {
     throw invalidProfileImage("Crop is outside the image bounds");
   }
@@ -177,8 +186,7 @@ const rejectedProfileImageUpdateCodes = new Set([
   "P2034",
 ]);
 
-const storeProfileImage = async (
-  userId: number,
+export const uploadProfileImageVariants = async (
   imagePrefix: string,
   { thumbnail, detail }: Awaited<ReturnType<typeof processProfileImage>>,
 ) => {
@@ -189,10 +197,25 @@ const storeProfileImage = async (
     putObject(detailKey, detail, "image/webp"),
   ]);
   const failedWrite = writes.find((result) => result.status === "rejected");
-  if (failedWrite) {
-    await deleteUnreferencedProfileImages(thumbnailKey, detailKey);
-    throw failedWrite.reason;
-  }
+  if (failedWrite) throw failedWrite.reason;
+  return thumbnailKey;
+};
+
+const storeProfileImage = async (
+  userId: number,
+  imagePrefix: string,
+  variants: Awaited<ReturnType<typeof processProfileImage>>,
+) => {
+  const thumbnailKey = await uploadProfileImageVariants(imagePrefix, variants).catch(
+    async (error: unknown) => {
+      await deleteUnreferencedProfileImages(
+        `${imagePrefix}/thumbnail.webp`,
+        `${imagePrefix}/detail.webp`,
+      );
+      throw error;
+    },
+  );
+  const detailKey = `${imagePrefix}/detail.webp`;
 
   const update = await updateUserProfileImage(userId, imagePrefix).catch(async (error: unknown) => {
     if (

@@ -1,4 +1,4 @@
-import { processProfileImage } from "@/services/user.service.js";
+import { processCenteredProfileImage, processProfileImage } from "@/services/user.service.js";
 import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
@@ -89,6 +89,30 @@ const processImage = (image: Buffer, crop = { x: 0, y: 0, size: 128 }) =>
   processProfileImage({ image, cropX: crop.x, cropY: crop.y, cropSize: crop.size });
 
 describe("profile image processing", () => {
+  it.each([1, 6])("centers the legacy square after EXIF orientation %i", async (orientation) => {
+    const image = await sharp({
+      create: { width: 300, height: 100, channels: 3, background: palette.red },
+    })
+      .composite([
+        {
+          input: { create: { width: 100, height: 100, channels: 3, background: palette.green } },
+          left: 100,
+          top: 0,
+        },
+      ])
+      .withMetadata({ orientation })
+      .jpeg()
+      .toBuffer();
+    const { thumbnail, detail } = await processCenteredProfileImage(image);
+    await expectPixelColors(
+      thumbnail,
+      [8, 120].map((x) => ({ x, y: x, color: palette.green })),
+    );
+    expect(await sharp(detail).metadata()).toMatchObject(
+      orientation === 1 ? { width: 300, height: 100 } : { width: 100, height: 300 },
+    );
+  });
+
   it("uses both user-specified crop offsets before resizing the thumbnail", async () => {
     const input = await createQuadrantImage().png().toBuffer();
     const { thumbnail } = await processImage(input, { x: 116, y: 25, size: 192 });
