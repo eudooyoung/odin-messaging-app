@@ -14,7 +14,7 @@
   - Build: `npm ci && npm run build`
   - Start: `npm start`
   - Auto-Deploy 비활성화 (2026-12-28 Render 서비스 설정 확인)
-  - 2026-12-28 S5 이전 직전 서비스 중단(`suspended`). 새 백엔드 배포 전까지 중단 상태를 유지한다.
+  - 2026-12-28 `main`의 `5e1407f`를 수동 배포했다. 서비스는 `not_suspended`, 배포는 `live`이며 기동 로그와 인증 API 응답을 확인했다.
 - Database: Neon PostgreSQL
   - Render 백엔드에서 연결
   - `production` 브랜치의 `neondb`에 Prisma 마이그레이션 7개 적용 완료. 프로필 이미지 경로는 `User.imageKey`에 저장한다.
@@ -63,12 +63,12 @@
 - IAM User: `LeavesRenderProfileImages` (콘솔 로그인 비활성화)
 - 인라인 정책 `LeavesRenderProfileImagesWrite`는 [S3 버킷](#s3)의 `profiles/*/*/thumbnail.webp`와 `profiles/*/*/detail.webp`에만 `s3:PutObject`, `s3:DeleteObject`를 허용한다.
 - 2026-12-28 확인: 종전 사용자 `leaves-s3-uploader`는 IAM에 키 사용 기록이 없고 정책 대상 버킷이 계정에 없어 Access Key와 인라인 정책을 삭제한 뒤 사용자를 삭제했다.
-- 전용 사용자 Access Key는 0개다. IAM Access Analyzer에서 지적 사항이 없었고, 서울 리전 IAM 시뮬레이션에서 두 이미지의 쓰기·삭제는 허용되고 읽기, 버킷 목록 조회, `uploads/` 쓰기는 거부됐다.
-- [S5](profile-image/PLAN.md#작업-단계)의 Render 백엔드 배포 단계에서 Access Key 발급·등록과 실제 인증 검증을 진행한다.
-- 키 발급 시 Render 서비스의 Environment에 `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`를 한 쌍으로 등록한다. 백엔드 AWS SDK가 기본 자격 증명 체인으로 읽는다.
-- 등록 전 서비스와 연결된 환경 변수 그룹을 포함해 기존 변수 이름을 확인한다. `AWS_REGION=ap-northeast-2`와 `S3_BUCKET`을 위 버킷에 맞추고, `AWS_PROFILE`과 `AWS_SESSION_TOKEN`은 설정하지 않는다.
-- 배포 전 설정만 저장할 때는 [Save only](https://render.com/docs/configure-environment-variables)를 선택한다. 다음 배포부터 적용된다.
-- 이미지 조회에는 [CloudFront 서명 키](#cloudfront-서명-키)가 별도로 필요하다.
+- 전용 사용자 Access Key 1개를 발급해 Render 서비스의 `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`에 등록했다. AWS SDK가 기본 자격 증명 체인으로 읽는다.
+- 2026-12-28 발급한 키로 로컬에서 STS 사용자 일치와 S3 저장·삭제를 확인했다. Render에서 데모 계정으로 이미지 등록(201), 서명된 썸네일·상세 이미지 조회(각 200), 삭제(204)를 검증했다. 삭제 후 DB 키는 `NULL`이고 테스트 객체는 남아 있지 않았다.
+- 서비스에 `AWS_REGION=ap-northeast-2`와 [운영 버킷](#s3)의 `S3_BUCKET`을 설정했다.
+- `CLOUDFRONT_DOMAIN`과 `CLOUDFRONT_KEY_PAIR_ID`는 운영 배포의 도메인과 신뢰 키 그룹의 공개 키 ID다.
+- Free 서비스는 중단 중 수동 배포가 거부됐다. 이번에는 서비스 재개 직후 커밋 SHA를 지정해 배포했다. 재개 시 기존 버전이 먼저 실행될 수 있다.
+- [CloudFront 서명 키](#cloudfront-서명-키)를 Render Secret File로 등록했다. `CLOUDFRONT_PRIVATE_KEY_PATH=/etc/secrets/leaves-cloudfront-s5-private-key.pem`이다. 로컬 서명으로 운영 썸네일과 상세 이미지의 HTTP 200 응답을 확인했다.
 
 #### 로컬 인증
 
