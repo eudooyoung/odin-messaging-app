@@ -74,7 +74,7 @@
   - AWS CLI 프로필: `leaves-workload`
   - IAM Roles Anywhere의 `credential_process`로 임시 자격 증명 발급
   - Signing Helper: `~/.local/bin/aws_signing_helper`
-  - 2026-12-28 확인: 워크로드 인증서가 2026-12-24에 만료되어 `CreateSession`이 거부됐다. 인증서 갱신 후 `aws sts get-caller-identity --profile leaves-workload`로 확인한다.
+  - 2026-12-28 인증서 갱신 후 임시 자격 증명 발급과 `aws sts get-caller-identity --profile leaves-workload`로 역할을 확인했다. 운영 버킷의 `profiles/` 아래 고유 테스트 객체를 저장하고 크기를 확인한 뒤 삭제 및 목록에서 제거된 상태까지 검증했다.
 
 #### IAM Roles Anywhere
 
@@ -95,6 +95,7 @@
 - 워크로드 인증서 및 키:
   - 경로: `~/.local/share/pki/leaves/workload/`
   - 발급 시 인증서 유효기간: 30일
+  - 현재 만료 시각: 2027-01-27 14:46:47 KST
   - 키 암호: 없음 (비대화형 인증)
   - 키 파일 권한 기준: `600`
 
