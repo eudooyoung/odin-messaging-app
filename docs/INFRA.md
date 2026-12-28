@@ -13,7 +13,7 @@
   - Root: `backend`
   - Build: `npm ci && npm run build`
   - Start: `npm start`
-  - Auto-Deploy 비활성화 (2026-12-19 사용자 확인)
+  - Auto-Deploy 비활성화 (2026-12-28 Render 서비스 설정 확인)
 - Database: Neon PostgreSQL
   - Render 백엔드에서 연결
 - 인증:
@@ -33,9 +33,10 @@
 ### S3
 
 - 버킷: `leaves-profile-images-264013447571-ap-northeast-2-an`
-- IAM 정책: `LeavesProfileImagesAccess`
+- 로컬 역할 `LeavesRenderS3Role`의 관리형 정책: `LeavesProfileImagesAccess` (v4)
   - 객체 Put/Get/Delete: `uploads/*`, `profiles/*`
   - 버킷 List 권한
+- [Render 운영 인증](#render-운영-인증)은 전용 사용자와 인라인 정책을 사용한다.
 - Lifecycle: `uploads/` 1일 후 만료
 - 버킷 버전 관리: 미설정
 - 2026-12-04 운영 버킷은 Netlify 출처에서 `PUT`과 `Content-Type`을 요청한 브라우저 CORS 사전 요청을 `403 AccessForbidden`으로 거부했다. 해당 조합에 일치하는 CORS 규칙이 적용되기 전까지 운영 브라우저의 직접 업로드가 차단된다.
@@ -52,6 +53,19 @@
 
 ### 인증
 
+#### Render 운영 인증
+
+- 대상: My Workspace의 [`odin-messaging-app` 백엔드](https://dashboard.render.com/web/srv-db2uegks728c73anaru0)
+- IAM User: `LeavesRenderProfileImages` (콘솔 로그인 비활성화)
+- 인라인 정책 `LeavesRenderProfileImagesWrite`는 [S3 버킷](#s3)의 `profiles/*/*/thumbnail.webp`와 `profiles/*/*/detail.webp`에만 `s3:PutObject`, `s3:DeleteObject`를 허용한다.
+- 2026-12-28 확인: 종전 사용자 `leaves-s3-uploader`는 IAM에 키 사용 기록이 없고 정책 대상 버킷이 계정에 없어 Access Key와 인라인 정책을 삭제한 뒤 사용자를 삭제했다.
+- 전용 사용자 Access Key는 0개다. IAM Access Analyzer에서 지적 사항이 없었고, 서울 리전 IAM 시뮬레이션에서 두 이미지의 쓰기·삭제는 허용되고 읽기, 버킷 목록 조회, `uploads/` 쓰기는 거부됐다.
+- [S5](profile-image/PLAN.md#작업-단계)의 Render 백엔드 배포 단계에서 Access Key 발급·등록과 실제 인증 검증을 진행한다.
+- 키 발급 시 Render 서비스의 Environment에 `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`를 한 쌍으로 등록한다. 백엔드 AWS SDK가 기본 자격 증명 체인으로 읽는다.
+- 등록 전 서비스와 연결된 환경 변수 그룹을 포함해 기존 변수 이름을 확인한다. `AWS_REGION=ap-northeast-2`와 `S3_BUCKET`을 위 버킷에 맞추고, `AWS_PROFILE`과 `AWS_SESSION_TOKEN`은 설정하지 않는다.
+- 배포 전 설정만 저장할 때는 [Save only](https://render.com/docs/configure-environment-variables)를 선택한다. 다음 배포부터 적용된다.
+- 이미지 조회에는 [CloudFront 서명 키](#cloudfront-서명-키)가 별도로 필요하다.
+
 #### 로컬 인증
 
 - 사용자:
@@ -60,6 +74,7 @@
   - AWS CLI 프로필: `leaves-workload`
   - IAM Roles Anywhere의 `credential_process`로 임시 자격 증명 발급
   - Signing Helper: `~/.local/bin/aws_signing_helper`
+  - 2026-12-28 확인: 워크로드 인증서가 2026-12-24에 만료되어 `CreateSession`이 거부됐다. 인증서 갱신 후 `aws sts get-caller-identity --profile leaves-workload`로 확인한다.
 
 #### IAM Roles Anywhere
 
