@@ -4,7 +4,7 @@
 
 1:1 실시간 메시징 서비스
 
-[데모 링크(Render 무료 인스턴스의 Cold Start로 첫 요청이 지연될 수 있음)](https://leaves-messaging.netlify.app)
+[데모 링크](https://leaves-messaging.netlify.app)(Render 무료 인스턴스의 Cold Start로 첫 요청이 지연될 수 있음)
 | 테스트 아이디 | PW |
 |--|--|
 |demo-user|qwer1234qwer|
