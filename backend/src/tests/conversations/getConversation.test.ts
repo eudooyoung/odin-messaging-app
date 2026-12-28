@@ -31,7 +31,6 @@ describe("GET /conversations/:id", () => {
     const imageKey = "profiles/24/8fbeb0b0-de1e-43b7-8bc6-c9bb048cf26b";
     const currentUser = await createTestUser({
       ...credentials,
-      profileImage: "https://example.com/current-user.jpg",
       imageKey,
     });
     const otherUser = await createTestUser({

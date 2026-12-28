@@ -23,7 +23,6 @@ describe("POST /conversations", () => {
       username: "target-user",
       handle: "a_1",
       displayName: "Target User",
-      profileImage: "https://example.com/target.jpg",
     });
     const accessCookie = createAccessTokenCookie(currentUser.id);
 
@@ -68,7 +67,6 @@ describe("POST /conversations", () => {
       username: "target-user",
       handle: "_1234567890.abcdefghijklmnopq_",
       displayName: "Target User",
-      profileImage: "https://example.com/target.jpg",
     });
     const existingConversation = await prisma.conversation.create({
       data: {

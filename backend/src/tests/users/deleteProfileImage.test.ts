@@ -24,7 +24,7 @@ const deletedKeys = () =>
 const variantKeys = (prefix: string) => [`${prefix}/detail.webp`, `${prefix}/thumbnail.webp`];
 
 const setupDeletion = async (registered = true) => {
-  const user = await createTestUser({ profileImage: "https://example.test/legacy.webp" });
+  const user = await createTestUser();
   const imageKey = registered ? `profiles/${user.id}/old` : null;
   await prisma.user.update({ where: { id: user.id }, data: { imageKey } });
   const remove = () =>
@@ -50,12 +50,12 @@ describe("DELETE /users/me/profile-image", () => {
   it.each([true, false])(
     "clears only the current user's image key (registered=%s)",
     async (registered) => {
-      const { user, imageKey, remove, readUser } = await setupDeletion(registered);
+      const { imageKey, remove, readUser } = await setupDeletion(registered);
       const other = await createTestUser({ username: "other", imageKey: "profiles/other/current" });
 
       const response = await remove().expect(204);
       expect(response.text).toBe("");
-      expect(await readUser()).toMatchObject({ imageKey: null, profileImage: user.profileImage });
+      expect(await readUser()).toMatchObject({ imageKey: null });
       expect(await prisma.user.findUniqueOrThrow({ where: { id: other.id } })).toEqual(other);
       await remove().expect(204);
       expect(deletedKeys()).toEqual(imageKey ? variantKeys(imageKey) : []);

@@ -17,8 +17,9 @@
   - 2026-12-28 S5 이전 직전 서비스 중단(`suspended`). 새 백엔드 배포 전까지 중단 상태를 유지한다.
 - Database: Neon PostgreSQL
   - Render 백엔드에서 연결
-  - `production` 브랜치의 `neondb`에 Prisma 마이그레이션 6개 적용 완료. `User.profileImage`와 `User.imageKey`가 함께 존재한다.
-  - 변경 직전 수동 스냅샷: `before-s5-profile-images-20261228` (`snap-gentle-flower-b3y1jg46`, 2026-12-28 14:51:41 KST). DB 복구 시 S3 객체는 별도로 대조한다.
+  - `production` 브랜치의 `neondb`에 Prisma 마이그레이션 7개 적용 완료. 프로필 이미지 경로는 `User.imageKey`에 저장한다.
+  - 기존 컬럼 삭제 직전 복구용 브랜치: `before-drop-legacy-profile-image-20261228` (컴퓨트 미연결). 기존 `profileImage`와 이전된 `imageKey`를 함께 보존한다.
+  - 이미지 이전 전 수동 스냅샷: `before-s5-profile-images-20261228` (`snap-gentle-flower-b3y1jg46`, 2026-12-28 14:51:41 KST). DB 복구 시 S3 객체는 별도로 대조한다.
 - 인증:
   - 서로 다른 Origin에서 쿠키 인증 사용
   - 브라우저의 서드파티 쿠키 차단 설정에 따라 데모 로그인 제한 가능
