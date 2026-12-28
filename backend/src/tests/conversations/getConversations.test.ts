@@ -29,7 +29,6 @@ describe("GET /conversations", () => {
       username: "first-other-user",
       handle: "first_other_user",
       displayName: "First Other User",
-      profileImage: "https://example.com/first-other-user.jpg",
       imageKey,
     });
     const secondOtherUser = await createTestUser({

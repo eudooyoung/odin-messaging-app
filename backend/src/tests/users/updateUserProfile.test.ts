@@ -18,7 +18,7 @@ describe("PATCH /users/me", () => {
       password,
       displayName: "Existing User",
       bio: "Existing bio",
-      profileImage: "https://example.com/existing-profile.jpg",
+      imageKey: "profiles/1/8fbeb0b0-de1e-43b7-8bc6-c9bb048cf26b",
     });
     const accessCookie = createAccessTokenCookie(user.id);
     const updateData = {
@@ -30,7 +30,7 @@ describe("PATCH /users/me", () => {
       .patch("/users/me")
       .set("Origin", env.frontendOrigin)
       .set("Cookie", accessCookie)
-      .send({ ...updateData, profileImage: "https://example.com/updated-profile.jpg" });
+      .send({ ...updateData, imageKey: null });
 
     expect(response.status).toBe(200);
 
@@ -50,10 +50,10 @@ describe("PATCH /users/me", () => {
         handle: true,
         displayName: true,
         bio: true,
-        profileImage: true,
+        imageKey: true,
       },
     });
-    expect(persistedProfile).toEqual({ ...expectedProfile, profileImage: user.profileImage });
+    expect(persistedProfile).toEqual({ ...expectedProfile, imageKey: user.imageKey });
   });
 
   it.each([
@@ -76,7 +76,7 @@ describe("PATCH /users/me", () => {
       handle: "existing_handle",
       displayName: "Existing User",
       bio: "Existing bio",
-      profileImage: "https://example.com/existing-profile.jpg",
+      imageKey: "profiles/1/8fbeb0b0-de1e-43b7-8bc6-c9bb048cf26b",
     });
     const accessCookie = createAccessTokenCookie(user.id);
     const updateData = {
@@ -107,10 +107,10 @@ describe("PATCH /users/me", () => {
         handle: true,
         displayName: true,
         bio: true,
-        profileImage: true,
+        imageKey: true,
       },
     });
-    expect(persistedProfile).toEqual({ ...expectedProfile, profileImage: user.profileImage });
+    expect(persistedProfile).toEqual({ ...expectedProfile, imageKey: user.imageKey });
   });
 
   it("returns 409 when the handle is already in use", async () => {

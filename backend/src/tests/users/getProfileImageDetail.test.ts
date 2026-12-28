@@ -36,8 +36,8 @@ describe("GET /users/:handle/profile-image/detail", () => {
     expect(sign).toHaveBeenCalledWith(`${imageKey}/detail.webp`);
   });
 
-  it("returns null when no image is registered, even for a legacy image", async () => {
-    const target = await createTestUser({ profileImage: "https://example.test/legacy.jpg" });
+  it("returns null when no image is registered", async () => {
+    const target = await createTestUser();
 
     const response = await detailRequest(target.handle)
       .set("Cookie", createAccessTokenCookie(target.id))

@@ -28,7 +28,6 @@ describe("GET /users/:handle", () => {
         handle: "profile_user_handle",
         displayName: "Profile User",
         bio: "Hello, I'm a profile user.",
-        profileImage: "https://example.com/profile.jpg",
         imageKey,
       });
       const requestingUser = await createTestUser(credentials);

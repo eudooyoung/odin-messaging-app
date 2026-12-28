@@ -21,7 +21,6 @@ describe("GET /conversations/:id/messages", () => {
       };
       const currentUser = await createTestUser({
         ...credentials,
-        profileImage: "https://example.com/current-user.jpg",
       });
       const otherUser = await createTestUser({
         username: "other-user",

@@ -7,7 +7,6 @@ type CreateTestUserOverrides = Partial<{
   password: string;
   displayName: string;
   bio: string | null;
-  profileImage: string | null;
   imageKey: string | null;
 }>;
 
@@ -16,7 +15,6 @@ const defaultUser = {
   password: "secure-password",
   displayName: "Test User",
   bio: null,
-  profileImage: null,
 };
 
 let defaultPasswordHash: Promise<string> | undefined;

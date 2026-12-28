@@ -86,8 +86,7 @@ describe("PUT /users/me/profile-image", () => {
   });
 
   const setupRegistration = async (initiallyRegistered = false) => {
-    const profileImage = "https://example.test/legacy-profile.png";
-    const user = await createTestUser({ profileImage });
+    const user = await createTestUser();
     const previousKey = initiallyRegistered ? `profiles/${user.id}/legacy/attempt` : null;
     if (previousKey) {
       await prisma.user.update({ where: { id: user.id }, data: { imageKey: previousKey } });
@@ -118,9 +117,9 @@ describe("PUT /users/me/profile-image", () => {
     const getProfileImage = () =>
       prisma.user.findUniqueOrThrow({
         where: { id: user.id },
-        select: { imageKey: true, profileImage: true },
+        select: { imageKey: true },
       });
-    return { userId: user.id, previousKey, profileImage, put, register, getProfileImage };
+    return { userId: user.id, previousKey, put, register, getProfileImage };
   };
 
   describe("multipart registration", () => {
@@ -159,14 +158,13 @@ describe("PUT /users/me/profile-image", () => {
     ])(
       "stores both WebPs and returns only a signed thumbnail with $status",
       async ({ initiallyRegistered, status }) => {
-        const { userId, previousKey, profileImage, register, getProfileImage } =
+        const { userId, previousKey, register, getProfileImage } =
           await setupRegistration(initiallyRegistered);
 
         const response = await register().expect(status);
-        const { imageKey, profileImage: legacyImage } = await getProfileImage();
+        const { imageKey } = await getProfileImage();
         expect.assert(imageKey);
         expect(imageKey).toMatch(new RegExp(`^profiles/${userId}/[0-9a-f-]{36}$`));
-        expect(legacyImage).toBe(profileImage);
         expect(writtenKeys()).toEqual(variantKeys(imageKey));
         expect(deletedKeys()).toEqual(previousKey ? variantKeys(previousKey) : []);
         expect(s3Mock.commandCalls(GetObjectCommand)).toHaveLength(0);
