@@ -8,6 +8,8 @@
   - Base: `frontend`
   - Build: `npm run build`
   - Publish: `dist`
+  - 2026-12-28 로컬 `main`의 `a0b78be`에서 프론트엔드 소스를 [수동 배포](https://app.netlify.com/projects/leaves-messaging/deploys/6b32029e57754113b26244e8)했다. 원격 `main`의 `5e1407f`와 프론트엔드가 동일하며, 운영 JS 번들이 로컬 빌드와 일치했다.
+  - `VITE_API_URL=https://odin-messaging-app-sg0a.onrender.com` (Netlify 환경 변수와 운영 번들에서 확인)
   - 자동 빌드 중단 (2026-12-19 사용자 확인)
 - Backend: [Render](https://odin-messaging-app-sg0a.onrender.com)
   - Root: `backend`
